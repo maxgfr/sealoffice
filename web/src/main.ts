@@ -347,7 +347,7 @@ async function boot(root: HTMLElement): Promise<void> {
     if (!(await actions.saveOpenDoc('Create'))) return;
     const base = NEW_KINDS.find((k) => k.kind === kind)?.name ?? `Document.${kind}`;
     const entry = await vault.write(vault.uniqueName(base), editor.blank_file(kind));
-    hostLive(entry.id);
+    hostLive(entry.id, seal);
   }
   /** Renames the open document: saved first, then shown again under its new name (the editor saves by name). */
   async function renameOpen(entry: DocEntry, name: string): Promise<void> {

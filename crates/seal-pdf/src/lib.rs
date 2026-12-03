@@ -64,7 +64,7 @@ mod tests {
 
     #[test]
     fn refuses_csv_and_others() {
-        for ext in ["csv", "", "pdf", "age", "doc", ".docx"] {
+        for ext in ["csv", "", "pdf", "pqb", "doc", ".docx"] {
             assert_eq!(kind(ext), None, "{ext}");
         }
     }

@@ -17,7 +17,7 @@ describe('pdf names', () => {
       'a.pptx', 'a.pptm', 'a.ppsx', 'a.ppsm', 'a.potx', 'a.potm', 'Report.DOCX']) {
       expect(canPdf(name)).toBe(true);
     }
-    for (const name of ['a.csv', 'A.CSV', 'a.docx.age', 'a.pdf', 'docx', '']) expect(canPdf(name)).toBe(false);
+    for (const name of ['a.csv', 'A.CSV', 'a.docx.pqb', 'a.pdf', 'docx', '']) expect(canPdf(name)).toBe(false);
   });
 
   test('the PDF is named after the document, its last extension replaced', () => {

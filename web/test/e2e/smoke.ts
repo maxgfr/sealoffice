@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // End-to-end smoke test against the built dist/: first launch on the home screen
 // without a passphrase, a Word document typed and saved without ⌘S, Excel and
-// PowerPoint, reload, an encrypted .age download imported back, a document lock,
+// PowerPoint, reload, an encrypted .pqb download imported back, a document lock,
 // protecting the library (recovery key, lock screen, passkey, forgotten
 // passphrase, removing protection); then the other-tab screen, backup/restore
 // with a locked document, share links, history and a live session between two
@@ -22,7 +22,12 @@ const NEW_PASSPHRASE = 'recovered horse battery staple';
 const BACKUP_PASSPHRASE = 'backup horse battery staple';
 const EXPORT_PASSPHRASE = 'export horse battery staple';
 const DOC_PASSPHRASE = 'document horse staple';
-const AGE_HEADER = 'age-encryption.org/v1';
+/** How a pqbox-max sealed box starts (`PQB`, version 2, type 0x21, suite 0x02), as text. */
+const SEALED_HEADER = 'PQB\x02\x21\x02';
+/** How a sealoffice passphrase file (Argon2id, then pqbox AEAD) starts. */
+const PASSPHRASE_HEADER = 'sealoffice/pw/v1';
+const isEncrypted = (head: string | undefined): boolean =>
+  head !== undefined && (head.startsWith(SEALED_HEADER) || head.startsWith(PASSPHRASE_HEADER));
 const EXCEL = 'Workbook.xlsx';
 const POWERPOINT = 'Presentation.pptx';
 
@@ -47,7 +52,7 @@ async function opfs(page: Page): Promise<Record<string, { head: string; hash: st
           const bytes = new Uint8Array(await file.arrayBuffer());
           const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
           out[`${prefix}${name}`] = {
-            head: new TextDecoder().decode(bytes.slice(0, 21)),
+            head: new TextDecoder().decode(bytes.slice(0, 16)),
             hash: Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join(''),
           };
         }
@@ -69,9 +74,9 @@ async function waitForDocs(page: Page, predicate: (files: Record<string, { hash:
 const docFiles = (files: Record<string, { hash: string }>): [string, string][] =>
   Object.entries(files).filter(([k]) => k.startsWith('sealoffice/docs/')).map(([k, v]) => [k, v.hash]);
 
-/** OPFS files that are not age files, besides the unprotected library's plain key. */
-function nonAgeFiles(files: Record<string, { head: string }>): string[] {
-  return Object.keys(files).filter((n) => n !== 'sealoffice/identity.key' && n !== 'sealoffice/passkey.json' && files[n]?.head !== AGE_HEADER);
+/** OPFS files that are not pqbox ciphertext, besides the unprotected library's plain key. */
+function nonEncryptedFiles(files: Record<string, { head: string }>): string[] {
+  return Object.keys(files).filter((n) => n !== 'sealoffice/identity.key' && n !== 'sealoffice/passkey.json' && !isEncrypted(files[n]?.head));
 }
 
 
@@ -252,7 +257,7 @@ async function main(): Promise<number> {
     check.ok(await page.getByText('Not protected').isVisible(), 'home footer says the library is not protected');
     await shot(page, '01-home-empty');
     const firstFiles = await opfs(page);
-    check.ok(firstFiles['sealoffice/identity.key'] !== undefined && firstFiles['sealoffice/identity.age'] === undefined,
+    check.ok(firstFiles['sealoffice/identity.key'] !== undefined && firstFiles['sealoffice/identity.pqb'] === undefined,
       `an unprotected library keeps its key in identity.key (${Object.keys(firstFiles).join(', ')})`);
 
     // A Word document typed without ⌘S: Home saves it, the card says so, reopening shows it.
@@ -335,8 +340,8 @@ async function main(): Promise<number> {
     check.ok(!(await page.locator('#passphrase').isVisible()) && (await page.locator('.doc-card').count()) === 3,
       'after a reload the documents are there without a passphrase');
     const files = await opfs(page);
-    const plain = nonAgeFiles(files);
-    check.ok(plain.length === 0, `every other OPFS file is an age file (${plain.join(', ') || 'all'})`);
+    const plain = nonEncryptedFiles(files);
+    check.ok(plain.length === 0, `every other OPFS file is pqbox ciphertext (${plain.join(', ') || 'all'})`);
 
     // A second tab of the same browser: "Open in another tab", then Use here.
     const other = await context.newPage();
@@ -355,26 +360,26 @@ async function main(): Promise<number> {
     check.ok(true, 'Use here in the first tab takes the library back');
     await other.close();
 
-    // 4. Download an encrypted .age, then import it back with its passphrase.
-    const ageDownload = page.waitForEvent('download', { timeout: 30_000 });
-    await cardMenu(page, WORD, 'Download', 'Encrypted .age');
+    // 4. Download an encrypted .pqb, then import it back with its passphrase.
+    const exportDownload = page.waitForEvent('download', { timeout: 30_000 });
+    await cardMenu(page, WORD, 'Download', 'Encrypted .pqb');
     await dialog(page).getByLabel('Export passphrase', { exact: true }).fill(EXPORT_PASSPHRASE);
     await dialog(page).getByLabel('Repeat passphrase', { exact: true }).fill(EXPORT_PASSPHRASE);
     await dialog(page).getByRole('button', { name: 'Download', exact: true }).click();
-    const ageFile = await ageDownload;
-    const agePath = join(await ageFile.path(), '..', ageFile.suggestedFilename());
-    await ageFile.saveAs(agePath);
-    check.ok(readFileSync(agePath).subarray(0, AGE_HEADER.length).toString() === AGE_HEADER && ageFile.suggestedFilename().endsWith('.age'),
-      `encrypted download is an age file (${ageFile.suggestedFilename()})`);
+    const exportFile = await exportDownload;
+    const exportPath = join(await exportFile.path(), '..', exportFile.suggestedFilename());
+    await exportFile.saveAs(exportPath);
+    check.ok(readFileSync(exportPath).subarray(0, PASSPHRASE_HEADER.length).toString() === PASSPHRASE_HEADER && exportFile.suggestedFilename().endsWith('.pqb'),
+      `encrypted download is a passphrase file (${exportFile.suggestedFilename()})`);
     const importing = page.waitForEvent('filechooser');
     await page.locator('.home-bar').getByRole('button', { name: 'Import', exact: true }).click();
-    await (await importing).setFiles(agePath);
-    await dialog(page).getByLabel('Passphrase or secret key', { exact: true }).fill(EXPORT_PASSPHRASE);
+    await (await importing).setFiles(exportPath);
+    await dialog(page).getByLabel('Passphrase', { exact: true }).fill(EXPORT_PASSPHRASE);
     await dialog(page).getByRole('button', { name: 'Decrypt' }).click();
     const reimported = 'Document (2).docx';
     await card(page, reimported).waitFor({ timeout: 30_000 }).catch(() => undefined);
     const reimportedText = (await card(page, reimported).count()) === 1 ? await wordText(page, reimported) : '';
-    check.ok(reimportedText.includes('Hello sealoffice again'), `the .age download imports back with its passphrase (${reimportedText})`);
+    check.ok(reimportedText.includes('Hello sealoffice again'), `the .pqb download imports back with its passphrase (${reimportedText})`);
     await cardMenu(page, reimported, 'Delete…');
     await dialog(page).getByRole('button', { name: 'Delete', exact: true }).click();
     await card(page, reimported).waitFor({ state: 'detached', timeout: 10_000 });
@@ -426,7 +431,7 @@ async function main(): Promise<number> {
     await dialog(page).getByLabel('Repeat passphrase', { exact: true }).fill(PASSPHRASE);
     await dialog(page).getByRole('button', { name: 'Protect', exact: true }).click();
     const recoveryKey = await storeRecoveryKey(page);
-    check.ok(/^AGE-SECRET-KEY-1[0-9A-Z]+$/.test(recoveryKey), `protecting shows the recovery key, Continue only once stored (${recoveryKey.slice(0, 20)}…)`);
+    check.ok(/^UFFCAgIC[A-Za-z0-9+/]+={0,2}$/.test(recoveryKey), `protecting shows the recovery key, Continue only once stored (${recoveryKey.slice(0, 20)}…)`);
     // A passkey, while the library is protected.
     const addPasskey = dialog(page).getByRole('button', { name: 'Add passkey…' });
     await addPasskey.waitFor({ timeout: 10_000 }).catch(() => undefined);
@@ -440,10 +445,10 @@ async function main(): Promise<number> {
     await closeSettings(page);
     check.ok(await page.locator('.home-footer').getByText('Protected', { exact: true }).isVisible(), 'home footer says Protected');
     const protectedFiles = await opfs(page);
-    check.ok(protectedFiles['sealoffice/identity.key'] === undefined && protectedFiles['sealoffice/identity.age'] !== undefined,
+    check.ok(protectedFiles['sealoffice/identity.key'] === undefined && protectedFiles['sealoffice/identity.pqb'] !== undefined,
       `a protected library has no plain key left (${Object.keys(protectedFiles).filter((n) => n.includes('identity')).join(', ')})`);
-    const protectedPlain = nonAgeFiles(protectedFiles);
-    check.ok(protectedPlain.length === 0, `every OPFS file of the protected library is an age file (${protectedPlain.join(', ') || 'all'})`);
+    const protectedPlain = nonEncryptedFiles(protectedFiles);
+    check.ok(protectedPlain.length === 0, `every OPFS file of the protected library is pqbox ciphertext (${protectedPlain.join(', ') || 'all'})`);
 
     // Autosave before locking: type without ⌘S, then Lock library in the app bar.
     await openCard(page, WORD);
@@ -510,7 +515,8 @@ async function main(): Promise<number> {
     const backup = await backingUp;
     const backupPath = join(await backup.path(), '..', backup.suggestedFilename());
     await backup.saveAs(backupPath);
-    check.ok(readFileSync(backupPath).subarray(0, AGE_HEADER.length).toString() === AGE_HEADER, `backup is an age file (${backup.suggestedFilename()})`);
+    check.ok(readFileSync(backupPath).subarray(0, PASSPHRASE_HEADER.length).toString() === PASSPHRASE_HEADER && backup.suggestedFilename().endsWith('.tar.pqb'),
+      `backup is a passphrase file (${backup.suggestedFilename()})`);
     await closeSettings(page);
 
     const restoredContext = await newContext();

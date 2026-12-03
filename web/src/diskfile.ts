@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Vault documents linked to a .age file on disk (File System Access API:
+// Vault documents linked to a .pqb file on disk (File System Access API:
 // Chrome and Edge). Every vault save of a linked document rewrites the file,
-// encrypted to the vault key, so `age -d -i sealoffice-recovery-key.txt`
-// opens it; a locked document's file is encrypted to that document's own key. File handles are kept in IndexedDB; they are not secret.
+// a pqbox sealed box to the vault key, so `pqbox open --key
+// sealoffice-recovery-key.txt` opens it; a locked document's file is sealed to
+// that document's own key. File handles are kept in IndexedDB; they are not secret.
 
 /** The part of a FileSystemFileHandle a link uses. */
 export interface DiskHandle {
@@ -36,7 +37,7 @@ interface PickerWindow {
   showSaveFilePicker?(options: object): Promise<DiskHandle>;
 }
 
-const AGE_TYPES = [{ description: 'age encrypted file', accept: { 'application/octet-stream': ['.age'] } }];
+const ENCRYPTED_TYPES = [{ description: 'sealoffice encrypted file', accept: { 'application/octet-stream': ['.pqb'] } }];
 
 /** Whether this browser can link files on disk. */
 export function diskLinksSupported(): boolean {
@@ -84,7 +85,7 @@ export class DiskLinks {
     await writable.close();
   }
 
-  /** The age bytes of a disk file. */
+  /** The encrypted bytes of a disk file. */
   async read(handle: DiskHandle): Promise<Uint8Array> {
     return new Uint8Array(await (await handle.getFile()).arrayBuffer());
   }
@@ -110,11 +111,11 @@ async function ensureWritable(handle: DiskHandle): Promise<void> {
   }
 }
 
-export async function pickAgeFile(): Promise<DiskHandle | null> {
+export async function pickEncryptedFile(): Promise<DiskHandle | null> {
   const picker = (globalThis as PickerWindow).showOpenFilePicker;
   if (!picker) throw new Error('this browser cannot link files on disk');
   try {
-    const [handle] = await picker({ types: AGE_TYPES, multiple: false });
+    const [handle] = await picker({ types: ENCRYPTED_TYPES, multiple: false });
     return handle ?? null;
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') return null;
@@ -126,7 +127,7 @@ export async function pickSaveTarget(suggestedName: string): Promise<DiskHandle 
   const picker = (globalThis as PickerWindow).showSaveFilePicker;
   if (!picker) throw new Error('this browser cannot link files on disk');
   try {
-    return await picker({ suggestedName, types: AGE_TYPES });
+    return await picker({ suggestedName, types: ENCRYPTED_TYPES });
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') return null;
     throw error;

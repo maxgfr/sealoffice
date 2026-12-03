@@ -101,7 +101,7 @@ export class Home {
       this.search,
       h('div', { class: 'home-bar-actions' },
         button('Import', () => this.run(() => this.pickAndImport(false))),
-        links ? button('Open a .age from disk…', () => this.run(async () => {
+        links ? button('Open a .pqb from disk…', () => this.run(async () => {
           if (await actions.openFromDisk()) this.refresh();
         })) : null,
         button('Settings', () => this.run(() => host.settings())),
@@ -174,7 +174,7 @@ export class Home {
     const open = h('button', { type: 'button', class: 'tile open-file' },
       h('span', { class: 'tile-glyph' }, icon('open', 30)),
       h('span', {}, 'Open a file'),
-      h('span', { class: 'muted small' }, 'Office or .age'));
+      h('span', { class: 'muted small' }, 'Office or .pqb'));
     open.addEventListener('click', () => this.run(() => this.pickAndImport(true)));
     open.disabled = !this.host.graphics;
     const live = h('button', { type: 'button', class: 'tile live' },
@@ -310,7 +310,7 @@ export class Home {
     const isOpen = this.openDoc?.id === entry.id;
     const badges = h('span', { class: 'badges' },
       entry.lock ? h('span', { class: 'badge-pill', title: 'Locked with its own passphrase' }, icon('lock', 12), 'Locked') : null,
-      links?.isLinked(entry.id) ? h('span', { class: 'badge-pill', title: 'Every save also rewrites its .age file on disk' }, icon('link', 12), 'Linked') : null,
+      links?.isLinked(entry.id) ? h('span', { class: 'badge-pill', title: 'Every save also rewrites its .pqb file on disk' }, icon('link', 12), 'Linked') : null,
       entry.folder !== undefined ? h('span', { class: 'badge-pill' }, icon('folder', 12), entry.folder) : null,
       isOpen ? h('span', { class: 'badge-pill open' }, this.openDoc?.state ? `Open · ${this.openDoc.state}` : 'Open') : null,
     );

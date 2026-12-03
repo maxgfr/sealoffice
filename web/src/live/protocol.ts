@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Live session messages. Every message is JSON, encrypted with AES-GCM under
-// the session key from the link (fresh random 96-bit nonce each time), on top
-// of the transport's own encryption. Pure: no DOM, no network.
+// Live session messages. Every message is JSON, encrypted with pqbox's AEAD
+// (XChaCha20-Poly1305, fresh random 192-bit nonce each time) under the 256-bit
+// session key from the link, on top of the transport's own encryption. Pure: no
+// DOM, no network.
+import type { SealCrypto } from '../crypto';
 import { base64url, fromBase64url } from '../vault';
 
 export type LiveMessage =
@@ -21,38 +23,47 @@ export type LiveMessage =
   | { type: 'pen-busy'; holder: string }
   | { type: 'presence'; host: string; pen: string; seq: number };
 
-const NONCE_BYTES = 12;
+/** Associated data of every live message: binds it to this protocol. */
+const AAD = new TextEncoder().encode('sealoffice/v1/live');
 
-/** A fresh 128-bit room id and 256-bit key, base64url, for a new session link. */
-export function newSessionSecrets(): { room: string; key: string } {
+/** The session key: encrypts and decrypts messages; the raw key stays in this closure. */
+export interface SessionKey {
+  encrypt(plain: Uint8Array): Uint8Array;
+  decrypt(ct: Uint8Array): Uint8Array;
+}
+
+/** A fresh 128-bit room id and 256-bit key (pqbox), base64url, for a new session link. */
+export function newSessionSecrets(seal: Pick<SealCrypto, 'generate_key'>): { room: string; key: string } {
   return {
     room: base64url(crypto.getRandomValues(new Uint8Array(16))),
-    key: base64url(crypto.getRandomValues(new Uint8Array(32))),
+    key: base64url(seal.generate_key()),
   };
 }
 
-export async function importSessionKey(key: string): Promise<CryptoKey> {
-  const raw = fromBase64url(key);
+export function importSessionKey(key: string, seal: Pick<SealCrypto, 'encrypt_with_key' | 'decrypt_with_key'>): SessionKey {
+  let raw: Uint8Array;
+  try {
+    raw = fromBase64url(key);
+  } catch {
+    throw new Error('the session key in this link is damaged');
+  }
   if (raw.length !== 32) throw new Error('the session key in this link is damaged');
-  return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+  return {
+    encrypt: (plain) => seal.encrypt_with_key(raw, plain, AAD),
+    decrypt: (ct) => seal.decrypt_with_key(raw, ct, AAD),
+  };
 }
 
-export async function sealMessage(key: CryptoKey, message: LiveMessage): Promise<Uint8Array> {
+export async function sealMessage(key: SessionKey, message: LiveMessage): Promise<Uint8Array> {
   const json = JSON.stringify(message, (_k, value: unknown) => (value instanceof Uint8Array ? { $b: base64url(value) } : value));
-  const nonce = crypto.getRandomValues(new Uint8Array(NONCE_BYTES));
-  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, key, new TextEncoder().encode(json)));
-  const out = new Uint8Array(NONCE_BYTES + ct.length);
-  out.set(nonce);
-  out.set(ct, NONCE_BYTES);
-  return out;
+  return key.encrypt(new TextEncoder().encode(json));
 }
 
 /** Decrypts and checks a message; throws when it was altered, made with another key, or malformed. */
-export async function openMessage(key: CryptoKey, data: Uint8Array): Promise<LiveMessage> {
-  if (data.length <= NONCE_BYTES) throw new Error('live message too short');
-  let plain: ArrayBuffer;
+export async function openMessage(key: SessionKey, data: Uint8Array): Promise<LiveMessage> {
+  let plain: Uint8Array;
   try {
-    plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.slice(0, NONCE_BYTES) }, key, data.slice(NONCE_BYTES));
+    plain = key.decrypt(data);
   } catch (error) {
     throw new Error(`live message rejected: it was altered or made with another key (${String(error)})`);
   }

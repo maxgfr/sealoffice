@@ -25,7 +25,7 @@ describe('a new library is protected by default', () => {
     expect(await vault.state()).toBe('protected');
     // No library key in the clear anywhere in the store.
     expect(await store.get('identity.key')).toBeNull();
-    expect(key).toStartWith('AGE-SECRET-KEY-1');
+    expect(key).toStartWith('UFFCAgIC');
     expect(parseRecoveryKey(key ?? '')).toBe(key);
     await vault.close();
     const reopened = new Vault(store, crypto);

@@ -1,0 +1,24 @@
+# Dependency updates: every day, once a release is at least 3 days old.
+# pqbox (crates.io `pqbox = "1"`) comes in through the cargo entry.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: daily
+    cooldown:
+      default-days: 3
+
+  - package-ecosystem: bun
+    directory: /web
+    schedule:
+      interval: daily
+    cooldown:
+      default-days: 3
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: daily
+    cooldown:
+      default-days: 3

@@ -1,3 +1,3 @@
 [test]
-# Every vault operation runs scrypt, tuned to take about a second.
+# Every vault operation runs Argon2id (64 MiB, 3 passes), which takes about a second in wasm.
 timeout = 120000

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Byte storage keyed by slash-separated paths ("docs/<id>.age").
+// Byte storage keyed by slash-separated paths ("docs/<id>.pqb").
 
 export interface BlobStore {
   get(key: string): Promise<Uint8Array | null>;

@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Exports of a saved vault document, and the download itself.
-import type { SealCrypto } from './crypto';
+import { ENCRYPTED_EXTENSION, type SealCrypto } from './crypto';
 import type { NamedBytes } from './importer';
 import { canPdf, toPdf } from './pdf';
 import { busy } from './ui';
 
-export type ExportFormat = 'age' | 'office' | 'plain' | 'pdf';
+export type ExportFormat = 'encrypted' | 'office' | 'plain' | 'pdf';
 
 /** The Download menus' entries, in order. */
 export const DOWNLOAD_FORMATS: readonly [ExportFormat, string][] = [
-  ['plain', 'Original'], ['age', 'Encrypted .age'], ['office', 'Password-protected Office'], ['pdf', 'PDF'],
+  ['plain', 'Original'], ['encrypted', 'Encrypted .pqb'], ['office', 'Password-protected Office'], ['pdf', 'PDF'],
 ];
 
 /** Whether a document named `name` can be downloaded in `format`. */
@@ -25,8 +25,8 @@ export function canExport(format: ExportFormat, name: string): boolean {
  */
 export function exportDocument(doc: NamedBytes, format: Exclude<ExportFormat, 'pdf'>, secret: string, seal: SealCrypto): NamedBytes {
   switch (format) {
-    case 'age':
-      return { name: `${doc.name}.age`, bytes: seal.encrypt_passphrase(doc.bytes, secret) };
+    case 'encrypted':
+      return { name: `${doc.name}.${ENCRYPTED_EXTENSION}`, bytes: seal.encrypt_passphrase(doc.bytes, secret) };
     case 'office':
       return { name: doc.name, bytes: seal.office_protect(doc.bytes, secret) };
     case 'plain':

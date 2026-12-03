@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Passkey unlock through the WebAuthn PRF extension. The passkey's PRF output
-// for a stored salt is the passphrase of a second copy of the vault key
-// (vault.ts: identity.passkey.age); nothing secret is kept in the clear.
+// for a stored salt derives (HKDF-SHA-256, pqbox) the key of a second copy of
+// the vault key (vault.ts: identity.passkey.pqb); nothing secret is kept in the clear.
 import { base64url, fromBase64url, type PasskeyInfo, type Vault } from './vault';
 
 const SALT_BYTES = 32;
