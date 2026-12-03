@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The encrypted document vault (the library). Documents and the index only
-// ever reach the store as age ciphertext; the library key itself is either
+// ever reach the store as pqbox sealed boxes (suite pqbox-max, see
+// crates/seal-crypto); the library key itself is either
 //   identity.key     the vault key in the clear (an unprotected library), or
-//   identity.age     the vault key, age scrypt-encrypted with the passphrase
-//   index.age        JSON list of DocEntry, encrypted to the vault key
+//   identity.pqb     the vault key, encrypted with the passphrase (Argon2id, then pqbox AEAD)
+//   index.pqb        JSON list of DocEntry, sealed to the vault key
 //   passkey.json     optional, plaintext: the passkey's credential id and PRF salt
-//   identity.passkey.age  optional: the vault key, age scrypt-encrypted with the
-//                      passkey's PRF output (base64url) as passphrase
-//   docs/<id>.<n>.age  each document version, encrypted to the vault key; a
+//   identity.passkey.pqb  optional: the vault key, encrypted under a key
+//                      derived (HKDF-SHA-256) from the passkey's PRF output
+//   docs/<id>.<n>.pqb  each document version, sealed to the vault key; a
 //                      write stores a new blob, then the index; the old blob
 //                      becomes a version, and the oldest past MAX_VERSIONS is dropped;
-//                      a locked document's blobs are encrypted to its own key,
+//                      a locked document's blobs are sealed to its own key,
 //                      which the index keeps wrapped by the document passphrase
-//   index.age.next, identity.age.next  a `protect` being committed; the
+//   index.pqb.next, identity.pqb.next  a `protect` being committed; the
 //                      identity is written last, so its presence means commit
 import type { SealCrypto, SealIdentity } from './crypto';
 import type { BlobStore } from './store';
@@ -35,7 +36,7 @@ export interface DocEntry {
   officePassword?: string;
   /** Earlier versions, newest first, at most MAX_VERSIONS. */
   versions: VersionEntry[];
-  /** Present on a locked document: its key, age scrypt-encrypted with the document passphrase (base64). */
+  /** Present on a locked document: its key, encrypted with the document passphrase (base64). */
   lock?: { wrapped: string };
 }
 
@@ -57,13 +58,13 @@ export interface DocMeta {
 export const MAX_VERSIONS = 10;
 const INDEX_VERSION = 2;
 
-const IDENTITY_KEY = 'identity.age';
+const IDENTITY_KEY = 'identity.pqb';
 const PLAIN_IDENTITY_KEY = 'identity.key';
-const INDEX_KEY = 'index.age';
-const NEXT_IDENTITY_KEY = 'identity.age.next';
-const NEXT_INDEX_KEY = 'index.age.next';
+const INDEX_KEY = 'index.pqb';
+const NEXT_IDENTITY_KEY = 'identity.pqb.next';
+const NEXT_INDEX_KEY = 'index.pqb.next';
 const PASSKEY_INFO_KEY = 'passkey.json';
-const PASSKEY_IDENTITY_KEY = 'identity.passkey.age';
+const PASSKEY_IDENTITY_KEY = 'identity.passkey.pqb';
 
 /** What the browser needs to ask the passkey for its PRF output; not secret. */
 export interface PasskeyInfo {
@@ -73,7 +74,7 @@ export interface PasskeyInfo {
   salt: string;
 }
 const DOCS_PREFIX = 'docs/';
-const docKey = (id: string): string => `${DOCS_PREFIX}${id}.${randomHex()}.age`;
+const docKey = (id: string): string => `${DOCS_PREFIX}${id}.${randomHex()}.pqb`;
 
 /** Where the library stands: none yet, open (key in the clear) or protected by a passphrase. */
 export type LibraryState = 'none' | 'open' | 'protected';
@@ -146,7 +147,7 @@ export class Vault {
     });
   }
 
-  /** Opens an unprotected library; no passphrase, no scrypt. */
+  /** Opens an unprotected library; no passphrase, no Argon2id. */
   openUnprotected(): Promise<void> {
     return this.serial(async () => {
       await this.resumeCommit();
@@ -163,7 +164,7 @@ export class Vault {
    * one that was in the clear: every document and version not under a
    * document lock is encrypted again for it, then the new key and index are
    * committed so that a crash leaves either library whole. Resolves to the
-   * new key's recovery form (`AGE-SECRET-KEY-1…`).
+   * new key's recovery form (see `recoveryKeyFile`).
    */
   protect(passphrase: string): Promise<string> {
     return this.serial(async () => {
@@ -212,7 +213,7 @@ export class Vault {
     });
   }
 
-  /** Deletes the passkey and the wrapped key; identity.age last, as the passkey needs it. */
+  /** Deletes the passkey and the wrapped key; identity.pqb last, as the passkey needs it. */
   private async dropProtection(): Promise<void> {
     await this.store.delete(PASSKEY_INFO_KEY);
     await this.store.delete(PASSKEY_IDENTITY_KEY);
@@ -222,7 +223,7 @@ export class Vault {
   /**
    * Finishes a `protect` whose new identity reached the store, or drops one
    * that did not get that far; then finishes an interrupted `unprotect`
-   * (identity.key beside identity.age with no commit pending). Every step can
+   * (identity.key beside identity.pqb with no commit pending). Every step can
    * be repeated.
    */
   private async resumeCommit(): Promise<void> {
@@ -281,12 +282,13 @@ export class Vault {
   }
 
   unlock(passphrase: string): Promise<void> {
-    return this.unlockFrom(IDENTITY_KEY, passphrase);
+    return this.unlockFrom(IDENTITY_KEY, (wrapped) => this.seal.Identity.unlock(wrapped, passphrase));
   }
 
   /** Unlocks with the 32-byte PRF output of the vault's passkey. */
   unlockWithPrf(prf: Uint8Array): Promise<void> {
-    return this.unlockFrom(PASSKEY_IDENTITY_KEY, prfPassphrase(prf));
+    checkPrf(prf);
+    return this.unlockFrom(PASSKEY_IDENTITY_KEY, (wrapped) => this.seal.Identity.unlock_with_prf(wrapped, prf));
   }
 
   /** The registered passkey, or null. */
@@ -300,7 +302,8 @@ export class Vault {
     return this.serial(async () => {
       const identity = this.requireIdentity();
       if (!this.protectedLibrary) throw new Error('protect the library before adding a passkey');
-      const wrapped = identity.wrap(prfPassphrase(prf));
+      checkPrf(prf);
+      const wrapped = identity.wrap_with_prf(prf);
       await this.store.put(PASSKEY_IDENTITY_KEY, wrapped);
       await this.store.put(PASSKEY_INFO_KEY, new TextEncoder().encode(JSON.stringify(info)));
     });
@@ -314,12 +317,12 @@ export class Vault {
     });
   }
 
-  private unlockFrom(key: string, passphrase: string): Promise<void> {
+  private unlockFrom(key: string, open: (wrapped: Uint8Array) => SealIdentity): Promise<void> {
     return this.serial(async () => {
       await this.resumeCommit();
       const wrapped = await this.store.get(key);
       if (!wrapped) throw new Error(key === IDENTITY_KEY ? 'no vault here' : 'no passkey for this vault');
-      const identity = this.seal.Identity.unlock(wrapped, passphrase);
+      const identity = open(wrapped);
       await this.openWith(identity, true);
     });
   }
@@ -349,12 +352,17 @@ export class Vault {
     });
   }
 
-  /** The vault key as an `AGE-SECRET-KEY-1…` string, after checking `passphrase`. */
+  /** The vault key in its text form (see `recoveryKeyFile`), after checking `passphrase`. */
   recoveryKey(passphrase: string): Promise<string> {
     return this.serial(async () => {
       const wrapped = await this.store.get(IDENTITY_KEY);
       if (!wrapped) throw new Error('no vault here');
-      return new TextDecoder().decode(this.seal.decrypt_passphrase(wrapped, passphrase)).trim();
+      const identity = this.seal.Identity.unlock(wrapped, passphrase);
+      try {
+        return secretKey(identity);
+      } finally {
+        identity.free();
+      }
     });
   }
 
@@ -367,7 +375,7 @@ export class Vault {
       if (newPassphrase.length === 0) throw new Error('empty passphrase');
       if (!(await this.exists())) throw new Error('no vault here');
       const secret = parseRecoveryKey(key);
-      if (!secret) throw new Error('this is not a recovery key (it starts with AGE-SECRET-KEY-1)');
+      if (!secret) throw new Error(`this is not a recovery key (it starts with ${RECOVERY_KEY_PREFIX})`);
       const identity = this.seal.Identity.from_secret_key(secret);
       try {
         if (!(await this.store.get(INDEX_KEY))) throw new Error('the vault index is missing');
@@ -481,7 +489,7 @@ export class Vault {
   importLocked(name: string, ciphertext: Uint8Array, wrapped: string, size: number, meta: DocMeta = {}): Promise<DocEntry> {
     return this.serial(async () => {
       this.requireIdentity();
-      if (!this.seal.is_age(ciphertext)) throw new Error(`"${name}" is not age ciphertext`);
+      if (!this.seal.is_sealed_box(ciphertext)) throw new Error(`"${name}" is not sealoffice ciphertext`);
       const folder = meta.folder === undefined ? undefined : checkFolder(meta.folder) || undefined;
       const now = Date.now();
       const entry: DocEntry = {
@@ -504,7 +512,7 @@ export class Vault {
     });
   }
 
-  /** The vault's public `age1…` recipient, for files only this vault (or its recovery key) can open. */
+  /** The vault's public key (base64), for files only this vault (or its recovery key) can open. */
   recipient(): string {
     return this.requireIdentity().recipient();
   }
@@ -525,7 +533,7 @@ export class Vault {
     return entry ? this.keyFor(entry) : this.requireIdentity();
   }
 
-  /** Decrypts an age file encrypted to the vault key (a linked disk file). */
+  /** Opens a file sealed to the vault key (a linked disk file). */
   decryptForVault(ct: Uint8Array): Uint8Array {
     return this.requireIdentity().decrypt(ct);
   }
@@ -805,10 +813,9 @@ export class Vault {
   }
 }
 
-/** The age passphrase a passkey's PRF output stands for. */
-export function prfPassphrase(prf: Uint8Array): string {
+/** Throws unless `prf` is a 32-byte WebAuthn PRF output. */
+function checkPrf(prf: Uint8Array): void {
   if (prf.length !== 32) throw new Error('the passkey returned an unexpected PRF output');
-  return base64url(prf);
 }
 
 export function base64url(bytes: Uint8Array): string {
@@ -830,18 +837,32 @@ function parsePasskeyInfo(json: string): PasskeyInfo {
   return { credentialId: r.credentialId, salt: r.salt };
 }
 
-/** The `AGE-SECRET-KEY-1…` line in `text` (a bare key or an age identity file), or null. */
+/**
+ * How a secret key's text form starts: standard base64 of the pqbox header
+ * `PQB` ‖ version 2 ‖ KEM secret key ‖ suite pqbox-max.
+ */
+export const RECOVERY_KEY_PREFIX = 'UFFCAgIC';
+
+/** The secret key line in `text` (a bare key or the recovery key file), or null. */
 export function parseRecoveryKey(text: string): string | null {
   for (const line of text.split(/\r?\n/)) {
     const trimmed = line.trim();
-    if (/^AGE-SECRET-KEY-1[0-9A-Z]+$/i.test(trimmed)) return trimmed.toUpperCase();
+    if (isSecretKeyText(trimmed)) return trimmed;
   }
   return null;
 }
 
-/** The recovery key as an age identity file, usable with `age -d -i`. */
-export function recoveryKeyFile(key: string, created = new Date()): string {
-  return `# sealoffice recovery key: it opens your vault without the passphrase. Keep it safe.\n# created: ${created.toISOString()}\n${key}\n`;
+/** Whether `text` looks like the text form of a secret key (seal-crypto checks it fully). */
+export function isSecretKeyText(text: string): boolean {
+  return text.startsWith(RECOVERY_KEY_PREFIX) && /^[A-Za-z0-9+/]+={0,2}$/.test(text);
+}
+
+/**
+ * The recovery key file: the key alone, so that `pqbox open --key
+ * sealoffice-recovery-key.txt` reads it.
+ */
+export function recoveryKeyFile(key: string): string {
+  return `${key}\n`;
 }
 
 /** Reads an index of any known version; version 1 entries get no folder and no versions. */
@@ -901,13 +922,9 @@ function isLock(lock: unknown): lock is { wrapped: string } {
   return typeof lock === 'object' && lock !== null && typeof (lock as Record<string, unknown>).wrapped === 'string';
 }
 
-/** The `AGE-SECRET-KEY-1…` string of `identity` (seal-crypto's `Identity.secret_key`). */
+/** The text form of `identity`'s secret key. */
 function secretKey(identity: SealIdentity): string {
-  const exported = (identity as { secret_key?: unknown }).secret_key;
-  if (typeof exported !== 'function') throw new Error('this build of seal-crypto cannot export a key');
-  const key: unknown = exported.call(identity);
-  if (typeof key !== 'string') throw new Error('this build of seal-crypto cannot export a key');
-  return key;
+  return identity.secret_key();
 }
 
 export function base64(bytes: Uint8Array): string {
@@ -921,7 +938,7 @@ export function fromBase64(text: string): Uint8Array<ArrayBuffer> {
 }
 
 function isDocBlob(blob: unknown, id: string): blob is string {
-  return typeof blob === 'string' && blob.startsWith(`${DOCS_PREFIX}${id}.`) && blob.endsWith('.age');
+  return typeof blob === 'string' && blob.startsWith(`${DOCS_PREFIX}${id}.`) && blob.endsWith('.pqb');
 }
 
 function copyEntry(entry: DocEntry): DocEntry {

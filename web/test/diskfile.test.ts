@@ -5,7 +5,7 @@ import { MemoryStore } from '../src/store';
 import { Vault } from '../src/vault';
 import { crypto } from './seal';
 
-// bun ignores bunfig's [test] timeout, and the default is reset per file: scrypt needs the intended 120 s.
+// bun ignores bunfig's [test] timeout, and the default is reset per file: Argon2id needs the intended 120 s.
 setDefaultTimeout(120_000);
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
@@ -73,10 +73,10 @@ async function setup(): Promise<{ vault: Vault; handles: MemoryHandles; links: D
 describe('disk links', () => {
   test('a linked file is rewritten encrypted to the vault key, readable with the recovery key', async () => {
     const { vault, links } = await setup();
-    const handle = new FakeHandle('a.docx.age');
+    const handle = new FakeHandle('a.docx.pqb');
     await links.link('doc-1', handle, bytes('first'));
     expect(links.isLinked('doc-1')).toBe(true);
-    expect(crypto.is_age(handle.content)).toBe(true);
+    expect(crypto.is_sealed_box(handle.content)).toBe(true);
     await links.write('doc-1', bytes('second'));
     const key = await vault.recoveryKey('vault passphrase');
     const identity = crypto.Identity.from_secret_key(key);
@@ -88,7 +88,7 @@ describe('disk links', () => {
   test('unlinked documents are not written; links survive a reload of the store', async () => {
     const { vault, handles, links } = await setup();
     await links.write('nothing', bytes('x'));
-    const handle = new FakeHandle('b.age');
+    const handle = new FakeHandle('b.pqb');
     await links.link('doc-2', handle, bytes('one'));
     const again = new DiskLinks(handles, vault, crypto);
     await again.load();
@@ -101,20 +101,23 @@ describe('disk links', () => {
 
   test('a lost permission is asked again; a refusal is an error', async () => {
     const { links } = await setup();
-    const handle = new FakeHandle('c.age');
+    const handle = new FakeHandle('c.pqb');
     await links.link('doc-3', handle, bytes('one'));
     handle.permission = 'prompt';
     await links.write('doc-3', bytes('two'));
     expect(handle.requests).toBe(1);
     handle.permission = 'prompt';
     handle.grantOnRequest = false;
-    await expect(links.write('doc-3', bytes('three'))).rejects.toThrow('no permission to write "c.age"');
+    await expect(links.write('doc-3', bytes('three'))).rejects.toThrow('no permission to write "c.pqb"');
   });
 
   test('a file for another key is not opened with the vault key', async () => {
     const { links } = await setup();
     const passphraseFile = crypto.encrypt_passphrase(bytes('elsewhere'), 'pw');
     expect(links.tryVaultKey(passphraseFile)).toBeNull();
+    const other = crypto.Identity.generate();
+    expect(links.tryVaultKey(other.encrypt(bytes('elsewhere')))).toBeNull();
+    other.free();
   });
 
   test('a locked linked document is written to disk for its own key, not the library key', async () => {
@@ -124,7 +127,7 @@ describe('disk links', () => {
     const handles = new MemoryHandles();
     const links = new DiskLinks(handles, vault, crypto);
     const entry = await vault.write('a.docx', bytes('first'));
-    const handle = new FakeHandle('a.docx.age');
+    const handle = new FakeHandle('a.docx.pqb');
     await links.link(entry.id, handle, bytes('first'));
     await vault.lockDoc(entry.id, 'doc pass');
     await links.write(entry.id, bytes('second'));

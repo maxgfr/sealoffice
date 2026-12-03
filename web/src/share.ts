@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Share links: the document travels in the URL fragment, which browsers never
-// send to the server. deflate-raw, then age with a random 256-bit key (or a
-// passphrase the sender gives separately), then base64url:
-//   #s=v1.<name>.<data>.<key>    key in the link
-//   #s=v1.<name>.<data>          key given separately
-//   #k=v1.<name>.<key>           too large for a link: the .age file goes separately
-import type { SealCrypto } from './crypto';
+// send to the server. deflate-raw, then a sealoffice passphrase file (Argon2id,
+// then pqbox XChaCha20-Poly1305) under a random 256-bit key (or a passphrase
+// the sender gives separately), then base64url:
+//   #s=v2.<name>.<data>.<key>    key in the link
+//   #s=v2.<name>.<data>          key given separately
+//   #k=v2.<name>.<key>           too large for a link: the .pqb file goes separately
+import { ENCRYPTED_EXTENSION, type SealCrypto } from './crypto';
 import type { NamedBytes } from './importer';
 import { base64url, fromBase64url } from './vault';
 
-const VERSION = 'v1';
+const VERSION = 'v2';
 /** Past this, links get unwieldy (and some apps cut them): send a file instead. */
 export const MAX_LINK_LENGTH = 1_500_000;
 
@@ -17,9 +18,9 @@ export type SharedLink =
   | { kind: 'doc'; name: string; data: Uint8Array; key: string | null }
   | { kind: 'key'; name: string; key: string };
 
-/** A random 256-bit key, base64url. */
-export function randomKey(): string {
-  return base64url(crypto.getRandomValues(new Uint8Array(32)));
+/** A random 256-bit key (pqbox), base64url. */
+export function randomKey(seal: Pick<SealCrypto, 'generate_key'>): string {
+  return base64url(seal.generate_key());
 }
 
 /** The `#s=` fragment for `doc`; the key is left out when `separateKey` is true. */
@@ -30,10 +31,10 @@ export async function shareFragment(doc: NamedBytes, key: string, separateKey: b
   return `#s=${parts.join('.')}`;
 }
 
-/** For a document too large for a link: the `.age` file (readable with age -d) and its `#k=` key link. */
+/** For a document too large for a link: the `.pqb` file and its `#k=` key link. */
 export function shareFile(doc: NamedBytes, key: string, seal: SealCrypto): { file: NamedBytes; fragment: string } {
   return {
-    file: { name: `${doc.name}.age`, bytes: seal.encrypt_passphrase(doc.bytes, key) },
+    file: { name: `${doc.name}.${ENCRYPTED_EXTENSION}`, bytes: seal.encrypt_passphrase(doc.bytes, key) },
     fragment: `#k=${[VERSION, encodeName(doc.name), key].join('.')}`,
   };
 }
@@ -44,7 +45,7 @@ export function parseShare(hash: string): SharedLink | null {
   if (!match) return null;
   const [, kind, body = ''] = match;
   const parts = body.split('.');
-  if (parts[0] !== VERSION) throw new Error('this share link was made by a newer sealoffice');
+  if (parts[0] !== VERSION) throw new Error('this share link was made by another version of sealoffice');
   const name = decodeName(parts[1] ?? '');
   if (kind === 'k') {
     if (parts.length !== 3 || !parts[2]) throw new Error('this share link is damaged');

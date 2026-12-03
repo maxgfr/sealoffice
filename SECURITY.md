@@ -14,8 +14,10 @@ reproduce, and the impact you expect. You should get a first answer within
 
 In scope: the library format and key handling (protected library, per-document
 locks, the crash-safe switch to a protected library), the seal-crypto and
-seal-pdf wasm modules, the page and service worker code (including `live.html`
-and live sessions), the recovery key, passkey and share-link key handling,
+seal-pdf wasm modules (including how seal-crypto uses pqbox: key wrapping,
+the passphrase file format, sealed boxes and live-session encryption), the
+page and service worker code (including `live.html` and live sessions), the
+recovery key, passkey and share-link key handling,
 encrypted exports and backups, the Content Security Policy, and the build and
 deployment pipeline.
 
@@ -31,8 +33,24 @@ deployment pipeline.
   key or the passkey.
 - **Locked document.** Must not be readable without its own passphrase, even
   with the library key or the recovery key. There is no recovery by design.
-- **Encrypted export.** An age or Office-protected download must not be
+- **Encrypted export.** A `.pqb` or Office-protected download must not be
   readable without the passphrase or password chosen for it.
+- **Harvest now, decrypt later.** Everything sealoffice encrypts with a key
+  uses pqbox's `pqbox-max` suite (ML-KEM-1024 + ECDH P-384 hybrid KEM,
+  XChaCha20-Poly1305), and passphrases go through Argon2id (64 MiB, 3
+  passes) into pqbox's AEAD. A copy of the storage, a backup, an export, a
+  share link or recorded live-session traffic must stay unreadable to an
+  adversary who later has a quantum computer, as long as ML-KEM-1024 or P-384
+  holds and the passphrase is not guessed.
+- **Not covered by pqbox, by design.** Password-protected Office files use
+  Office Agile encryption (imposed by the format). Live sessions rely on
+  Trystero (Nostr, secp256k1) and WebRTC (DTLS) for transport; their messages
+  are encrypted with pqbox on top. Deploy integrity checks use the browser's
+  SHA-256 against the published `SHA256SUMS`.
+- **Not audited.** pqbox and the post-quantum crates it builds on have not
+  been independently audited; see pqbox's threat model
+  (https://github.com/maxgfr/pqbox/blob/main/THREAT_MODEL.md). Report
+  problems in pqbox itself to https://github.com/maxgfr/pqbox/security.
 
 See the README's security model for details and known limits.
 

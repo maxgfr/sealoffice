@@ -6,7 +6,7 @@ import { readTar } from '../src/tar';
 import { DocLockedError, Vault } from '../src/vault';
 import { crypto } from './seal';
 
-// bun ignores bunfig's [test] timeout, and the default is reset per file: scrypt needs the intended 120 s.
+// bun ignores bunfig's [test] timeout, and the default is reset per file: Argon2id needs the intended 120 s.
 setDefaultTimeout(120_000);
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
@@ -23,15 +23,15 @@ async function vaultWith(): Promise<Vault> {
 
 describe('backup', () => {
   test('file name', () => {
-    expect(backupFileName(new Date(2026, 0, 5))).toBe('sealoffice-backup-2026-01-05.tar.age');
+    expect(backupFileName(new Date(2026, 0, 5))).toBe('sealoffice-backup-2026-01-05.tar.pqb');
   });
 
   test('holds the current versions and a manifest; restores into an empty vault', async () => {
     const source = await vaultWith();
     const backup = await createBackup(source, 'backup pw', crypto, new Date(2026, 9, 13));
-    expect(backup.name).toBe('sealoffice-backup-2026-10-13.tar.age');
-    expect(crypto.is_age(backup.bytes)).toBe(true);
-    // Plain age + tar: what `age -d | tar x` sees.
+    expect(backup.name).toBe('sealoffice-backup-2026-10-13.tar.pqb');
+    expect(crypto.is_passphrase_file(backup.bytes)).toBe(true);
+    // A passphrase file around a plain tar.
     // Numbered in vault order; documents written in the same millisecond may come either way.
     const names = readTar(crypto.decrypt_passphrase(backup.bytes, 'backup pw')).map((f) => f.name);
     expect(names[0]).toBe('sealoffice-backup/manifest.json');
@@ -39,6 +39,9 @@ describe('backup', () => {
       .toEqual(['sealoffice-backup/files/N-a.docx', 'sealoffice-backup/files/N-Été.xlsx'].sort());
     expect(names.slice(1).map((n) => n.match(/files\/(\d)-/)?.[1]).sort()).toEqual(['1', '2']);
     expect(() => openBackup(backup.bytes, 'wrong', crypto)).toThrow('wrong passphrase');
+    const tampered = backup.bytes.slice();
+    tampered[tampered.length - 1] = (tampered[tampered.length - 1] ?? 0) ^ 1;
+    expect(() => openBackup(tampered, 'backup pw', crypto)).toThrow('wrong passphrase');
 
     const docs = openBackup(backup.bytes, 'backup pw', crypto);
     const target = new Vault(new MemoryStore(), crypto);
@@ -91,7 +94,10 @@ describe('backup', () => {
   }, 60_000);
 
   test('refuses other files', async () => {
-    expect(() => openBackup(bytes('PK not age'), 'pw', crypto)).toThrow('not a sealoffice backup');
+    expect(() => openBackup(bytes('PK not pqbox'), 'pw', crypto)).toThrow('not a sealoffice backup');
+    const sealed = crypto.Identity.generate();
+    expect(() => openBackup(sealed.encrypt(bytes('x')), 'pw', crypto)).toThrow('not a sealoffice backup');
+    sealed.free();
     const notBackup = crypto.encrypt_passphrase(bytes('x'.repeat(1024)), 'pw');
     expect(() => openBackup(notBackup, 'pw', crypto)).toThrow();
   });
@@ -104,7 +110,7 @@ describe('backup', () => {
     const backup = await createBackup(source, 'backup pw', crypto);
     const tar = readTar(crypto.decrypt_passphrase(backup.bytes, 'backup pw'));
     const file = tar.find((f) => f.name.endsWith('-Été.xlsx'));
-    expect(file && crypto.is_age(file.bytes)).toBe(true);
+    expect(file && crypto.is_sealed_box(file.bytes)).toBe(true);
 
     const target = new Vault(new MemoryStore(), crypto);
     await target.createUnprotected();

@@ -5,7 +5,7 @@ import type { FlushResult } from './autosave';
 import { prfSupported, unlockWithPasskey } from './passkey';
 import { createLibrary, MIN_PASSPHRASE, sharedOriginRisk } from './protection';
 import { button, confirm, errorMessage, form, h, modal } from './ui';
-import { recoveryKeyFile, type Vault } from './vault';
+import { RECOVERY_KEY_PREFIX, recoveryKeyFile, type Vault } from './vault';
 
 export { MIN_PASSPHRASE };
 const HIDDEN_LOCK_MS = 2 * 60 * 1000;
@@ -68,7 +68,7 @@ export async function lockScreen(root: HTMLElement, vault: Vault): Promise<void>
       error.textContent = '';
       submit.disabled = true;
       submit.textContent = 'Unlocking…';
-      // Let the button repaint before scrypt keeps the page busy.
+      // Let the button repaint before Argon2id keeps the page busy.
       requestAnimationFrame(() => setTimeout(() => {
         vault.unlock(passphrase.value)
           .then(() => {
@@ -157,7 +157,7 @@ export function createScreen(root: HTMLElement, vault: Vault): Promise<void> {
       }
       submit.disabled = true;
       submit.textContent = 'Creating…';
-      // Let the button repaint before scrypt keeps the page busy.
+      // Let the button repaint before Argon2id keeps the page busy.
       requestAnimationFrame(() => setTimeout(() => {
         createLibrary(vault, { protect: true, passphrase: passphrase.value })
           .then(async (key) => {
@@ -242,7 +242,7 @@ export async function showRecoveryKeyDialog(vault: Vault): Promise<void> {
 async function recoveryResetDialog(vault: Vault): Promise<boolean> {
   const values = await form({
     title: 'Use the recovery key',
-    text: 'Paste the AGE-SECRET-KEY-1… key, or the content of sealoffice-recovery-key.txt, then choose a new passphrase.',
+    text: `Paste the recovery key (it starts with ${RECOVERY_KEY_PREFIX}), or the content of sealoffice-recovery-key.txt, then choose a new passphrase.`,
     fields: [
       { name: 'key', label: 'Recovery key', type: 'password', autocomplete: 'off' },
       { name: 'new', label: 'New passphrase', type: 'password', autocomplete: 'new-password' },

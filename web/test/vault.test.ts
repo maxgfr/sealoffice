@@ -4,11 +4,13 @@ import { MemoryStore } from '../src/store';
 import { DocLockedError, MAX_VERSIONS, parseRecoveryKey, recoveryKeyFile, Vault, VaultLockedError } from '../src/vault';
 import { crypto } from './seal';
 
-// bun ignores bunfig's [test] timeout, and the default is reset per file: scrypt needs the intended 120 s.
+// bun ignores bunfig's [test] timeout, and the default is reset per file: Argon2id needs the intended 120 s.
 setDefaultTimeout(120_000);
 
 const PASS = 'correct horse battery';
-const AGE_MAGIC = new TextEncoder().encode('age-encryption.org/v1');
+/** A pqbox-max sealed box: `PQB`, version 2, type 0x21, suite 0x02. */
+const SEALED_BOX = [0x50, 0x51, 0x42, 0x02, 0x21, 0x02];
+const PASSPHRASE_MAGIC = new TextEncoder().encode('sealoffice/pw/v1');
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 const text = (data: Uint8Array): string => new TextDecoder().decode(data);
 
@@ -16,7 +18,7 @@ class FailingIndexStore extends MemoryStore {
   failIndex = false;
 
   override async put(key: string, value: Uint8Array): Promise<void> {
-    if (this.failIndex && key === 'index.age') throw new Error('index put failed');
+    if (this.failIndex && key === 'index.pqb') throw new Error('index put failed');
     await super.put(key, value);
   }
 }
@@ -28,8 +30,12 @@ async function fresh(): Promise<{ store: MemoryStore; vault: Vault }> {
   return { store, vault };
 }
 
-function startsWithMagic(blob: Uint8Array): boolean {
-  return AGE_MAGIC.every((b, i) => blob[i] === b);
+function isSealedBox(blob: Uint8Array): boolean {
+  return SEALED_BOX.every((b, i) => blob[i] === b);
+}
+
+function isPassphraseFile(blob: Uint8Array): boolean {
+  return PASSPHRASE_MAGIC.every((b, i) => blob[i] === b);
 }
 
 describe('vault', () => {
@@ -117,15 +123,16 @@ describe('vault', () => {
     await expect(vault.read(b.id)).rejects.toThrow('failed its integrity check');
   });
 
-  test('only age ciphertext reaches storage', async () => {
+  test('only pqbox ciphertext reaches storage', async () => {
     const { store, vault } = await fresh();
     await vault.write('secret.docx', bytes('top secret plaintext'));
     const keys = [...store.blobs.keys()].sort();
     expect(keys).toHaveLength(3);
-    expect(keys).toContain('identity.age');
-    expect(keys).toContain('index.age');
-    for (const blob of store.blobs.values()) {
-      expect(startsWithMagic(blob)).toBe(true);
+    expect(keys).toContain('identity.pqb');
+    expect(keys).toContain('index.pqb');
+    for (const [key, blob] of store.blobs) {
+      // The key is wrapped by the passphrase; the index and the documents are sealed to the key.
+      expect(key === 'identity.pqb' ? isPassphraseFile(blob) : isSealedBox(blob)).toBe(true);
       expect(text(blob)).not.toContain('top secret plaintext');
       expect(text(blob)).not.toContain('secret.docx');
     }
@@ -153,7 +160,7 @@ describe('vault', () => {
     expect(b.blob).not.toBe(a.blob);
     expect(store.blobs.has(a.blob)).toBe(true);
     expect(b.versions.map((v) => v.blob)).toEqual([a.blob]);
-    const orphan = `docs/${a.id}.deadbeef.age`;
+    const orphan = `docs/${a.id}.deadbeef.pqb`;
     store.blobs.set(orphan, bytes('stale'));
     vault.lock();
     const reopened = new Vault(store, crypto);
@@ -266,16 +273,16 @@ describe('vault', () => {
     const { store, vault } = await fresh();
     const a = await vault.write('old.docx', bytes('from v0.1'));
     vault.lock();
-    const wrapped = await store.get('identity.age');
+    const wrapped = await store.get('identity.pqb');
     if (!wrapped) throw new Error('no identity');
     const identity = crypto.Identity.unlock(wrapped, PASS);
     const v1 = { version: 1, docs: [{ id: a.id, name: a.name, size: a.size, created: a.created, modified: a.modified, sha256: a.sha256, blob: a.blob }] };
-    await store.put('index.age', identity.encrypt(bytes(JSON.stringify(v1))));
+    await store.put('index.pqb', identity.encrypt(bytes(JSON.stringify(v1))));
     const reopened = new Vault(store, crypto);
     await reopened.unlock(PASS);
     expect(reopened.list()).toEqual([{ ...a, versions: [] }]);
     expect(text(await reopened.read(a.id))).toBe('from v0.1');
-    const index = await store.get('index.age');
+    const index = await store.get('index.pqb');
     if (!index) throw new Error('no index');
     const saved = JSON.parse(text(identity.decrypt(index))) as { version: number; docs: { versions: unknown[] }[] };
     identity.free();
@@ -298,11 +305,14 @@ describe('vault', () => {
     const a = await vault.write('a.docx', bytes('rescued'));
     await expect(vault.recoveryKey('wrong passphrase!')).rejects.toThrow();
     const key = await vault.recoveryKey(PASS);
-    expect(key).toMatch(/^AGE-SECRET-KEY-1[0-9A-Z]+$/);
+    expect(key).toMatch(/^UFFCAgIC[A-Za-z0-9+/]+={0,2}$/);
     vault.lock();
-    const file = recoveryKeyFile(key, new Date(0));
-    expect(file.startsWith('# ')).toBe(true);
+    // The key alone, as `pqbox open --key` reads it.
+    const file = recoveryKeyFile(key);
+    expect(file).toBe(`${key}\n`);
     expect(parseRecoveryKey(file)).toBe(key);
+    expect(parseRecoveryKey(`notes\n  ${key}  \n`)).toBe(key);
+    expect(parseRecoveryKey('AGE-SECRET-KEY-1QQQQ')).toBeNull();
     const reopened = new Vault(store, crypto);
     await reopened.resetWithRecoveryKey(file, 'brand new passphrase');
     expect(reopened.unlocked).toBe(true);
@@ -317,15 +327,15 @@ describe('vault', () => {
   test('a foreign or malformed recovery key changes nothing', async () => {
     const { store, vault } = await fresh();
     vault.lock();
-    const before = store.blobs.get('identity.age');
+    const before = store.blobs.get('identity.pqb');
     const other = crypto.Identity.generate();
-    const foreignKey = text(crypto.decrypt_passphrase(other.wrap('x'), 'x'));
+    const foreignKey = other.secret_key();
     other.free();
     const target = new Vault(store, crypto);
     await expect(target.resetWithRecoveryKey(foreignKey, 'new passphrase!')).rejects.toThrow('does not open this vault');
     await expect(target.resetWithRecoveryKey('hello', 'new passphrase!')).rejects.toThrow('not a recovery key');
     expect(target.unlocked).toBe(false);
-    expect(store.blobs.get('identity.age')).toBe(before);
+    expect(store.blobs.get('identity.pqb')).toBe(before);
     await target.unlock(PASS);
   });
 
@@ -349,8 +359,8 @@ describe('vault', () => {
     expect(await vault.exists()).toBe(true);
     await expect(vault.createUnprotected()).rejects.toThrow('a vault already exists');
     const a = await vault.write('a.docx', bytes('open text'));
-    expect(text(store.blobs.get('identity.key') ?? new Uint8Array())).toStartWith('AGE-SECRET-KEY-1');
-    expect(store.blobs.has('identity.age')).toBe(false);
+    expect(text(store.blobs.get('identity.key') ?? new Uint8Array())).toStartWith('UFFCAgIC');
+    expect(store.blobs.has('identity.pqb')).toBe(false);
     vault.lock();
     const reopened = new Vault(store, crypto);
     await reopened.openUnprotected();
@@ -374,7 +384,7 @@ describe('vault', () => {
     expect([...store.blobs.keys()].filter((k) => k.endsWith('.next'))).toEqual([]);
     const old = crypto.Identity.from_secret_key(oldKey);
     for (const [key, blob] of store.blobs) {
-      if (key.startsWith('docs/') || key === 'index.age') expect(() => old.decrypt(blob)).toThrow();
+      if (key.startsWith('docs/') || key === 'index.pqb') expect(() => old.decrypt(blob)).toThrow();
     }
     old.free();
     expect(text(await vault.read(a.id))).toBe('v2');
@@ -438,8 +448,8 @@ describe('vault', () => {
     expect(vault.isProtected).toBe(false);
     expect(await vault.state()).toBe('open');
     expect(await vault.passkey()).toBeNull();
-    expect(store.blobs.has('identity.age')).toBe(false);
-    expect(store.blobs.has('identity.passkey.age')).toBe(false);
+    expect(store.blobs.has('identity.pqb')).toBe(false);
+    expect(store.blobs.has('identity.passkey.pqb')).toBe(false);
     vault.lock();
     const reopened = new Vault(store, crypto);
     await reopened.openUnprotected();
@@ -588,8 +598,8 @@ describe('vault', () => {
       const state = await reopened.state();
       if (store.blobs.has('identity.key')) {
         expect(state).toBe('open');
-        expect(store.blobs.has('identity.age')).toBe(false);
-        expect(store.blobs.has('identity.passkey.age')).toBe(false);
+        expect(store.blobs.has('identity.pqb')).toBe(false);
+        expect(store.blobs.has('identity.passkey.pqb')).toBe(false);
         expect(store.blobs.has('passkey.json')).toBe(false);
         await reopened.openUnprotected();
       } else {
@@ -605,7 +615,7 @@ describe('vault', () => {
       failNextIndex = false;
 
       override async put(key: string, value: Uint8Array): Promise<void> {
-        if (this.failNextIndex && key === 'index.age' && this.blobs.has('identity.age.next')) {
+        if (this.failNextIndex && key === 'index.pqb' && this.blobs.has('identity.pqb.next')) {
           this.failNextIndex = false;
           throw new Error('quota exceeded');
         }

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Whole-vault backups: a tar of the current version of every document plus a
-// manifest, age-encrypted with a passphrase. Readable without sealoffice:
-//   age -d sealoffice-backup-YYYY-MM-DD.tar.age | tar x
-// A locked document stays locked: its file is the age ciphertext for its own
+// manifest, in a sealoffice passphrase file (Argon2id, then pqbox
+// XChaCha20-Poly1305; see crates/seal-crypto).
+// A locked document stays locked: its file is the pqbox sealed box for its own
 // key, and the manifest carries that key wrapped by the document passphrase.
 import type { SealCrypto } from './crypto';
 import type { NamedBytes } from './importer';
@@ -48,7 +48,7 @@ interface ManifestDoc {
 
 export function backupFileName(date = new Date()): string {
   const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-  return `sealoffice-backup-${day}.tar.age`;
+  return `sealoffice-backup-${day}.tar.pqb`;
 }
 
 /** Every document's current version, encrypted with `passphrase`. */
@@ -78,7 +78,7 @@ export async function createBackup(vault: BackupVault, passphrase: string, seal:
 
 /** Decrypts and checks a backup; throws on a wrong passphrase or a damaged file. */
 export function openBackup(bytes: Uint8Array, passphrase: string, seal: SealCrypto): BackupDoc[] {
-  if (!seal.is_age(bytes)) throw new Error('this is not a sealoffice backup (.tar.age)');
+  if (!seal.is_passphrase_file(bytes)) throw new Error('this is not a sealoffice backup (.tar.pqb)');
   const files = new Map(readTar(seal.decrypt_passphrase(bytes, passphrase)).map((f) => [f.name, f.bytes]));
   const manifest = files.get(MANIFEST);
   if (!manifest) throw new Error('this archive is not a sealoffice backup (no manifest)');

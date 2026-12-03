@@ -48,8 +48,8 @@ export async function showAbout(): Promise<void> {
       : null;
     const ok = button('Close', () => close(), 'primary');
     body.append(
-      h('p', {}, 'sealoffice is an office suite that runs entirely in your browser. Documents are encrypted with age ' +
-        'before they are stored on this device, and nothing is sent over the network.'),
+      h('p', {}, 'sealoffice is an office suite that runs entirely in your browser. Documents are encrypted with pqbox ' +
+        '(post-quantum: ML-KEM-1024 with ECDH P-384) before they are stored on this device, and nothing is sent over the network.'),
       h('p', { class: 'powered' }, 'Powered by ', link(UPSTREAM, 'ibisOffice')),
       h('p', {}, 'Free software under the GNU AGPL-3.0. ', link(SOURCE, 'Source code'), ' · ',
         link('./LICENSE', 'License'), ' · ', link('./third-party-licenses.md', 'Third-party licenses')),

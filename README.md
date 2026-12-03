@@ -18,14 +18,15 @@ Powered by [ibisOffice](https://github.com/ibisjp/ibis-office).
   editor compiled to WebAssembly. The editor has an app bar with the document
   name, save state, Share, Download and more.
 - Stores documents only in the browser's Origin Private File System (OPFS),
-  each one encrypted with [age](https://age-encryption.org).
+  each one encrypted with [pqbox](https://github.com/maxgfr/pqbox), a
+  post-quantum toolkit (suite `pqbox-max`, see [Cryptography](#cryptography)).
 - Imports plain Office files, password-protected Office files (Agile
-  encryption) and age files; downloads as plain Office files, encrypted age
-  files or password-protected Office files.
+  encryption) and sealoffice `.pqb` files; downloads as plain Office files,
+  encrypted `.pqb` files or password-protected Office files.
 - Works offline after the first load (service worker), except the first PDF
   export, which downloads the converter.
 - Saves automatically and keeps the last 10 versions of each document.
-- Backs up the whole library as one file, `sealoffice-backup-YYYY-MM-DD.tar.age`,
+- Backs up the whole library as one file, `sealoffice-backup-YYYY-MM-DD.tar.pqb`,
   and restores it.
 - Links a document to an encrypted file on disk and keeps it in sync (Chrome
   and Edge only).
@@ -62,43 +63,104 @@ Powered by [ibisOffice](https://github.com/ibisjp/ibis-office).
 2. **One document.** A padlock on a document gives it its own passphrase, on
    top of the library. There is no recovery: forget that passphrase and the
    document is lost.
-3. **One export.** Download a document as an encrypted age file or as a
+3. **One export.** Download a document as an encrypted `.pqb` file or as a
    password-protected Office file.
+
+## Cryptography
+
+sealoffice's own keys, ciphertexts and hashes go through
+[pqbox](https://github.com/maxgfr/pqbox) 1.x (the `pqbox` crate, compiled into
+the `seal-crypto` wasm module) and its default suite, `pqbox-max`, with the
+exceptions listed further down:
+
+- **Keys and sealed boxes.** The library key and each locked document's key
+  are pqbox-max KEM keys: ML-KEM-1024 (FIPS 203) combined with ECDH P-384, so
+  that breaking one of the two is not enough. Documents, their versions, the
+  index and linked disk files are pqbox sealed boxes to such a key (hybrid KEM,
+  then HKDF-SHA-256 and XChaCha20-Poly1305). This is meant to keep a copy of
+  the storage recorded today unreadable to a future quantum computer
+  ("harvest now, decrypt later"), as long as ML-KEM-1024 holds.
+- **Passphrases.** A passphrase goes through Argon2id with pqbox's default
+  costs (64 MiB, 3 passes, 1 lane, 16-byte random salt), and the result is the
+  key of a pqbox XChaCha20-Poly1305 ciphertext. This protects the library key,
+  locked documents' keys, `.pqb` exports, backups and share links. A passphrase
+  file is `sealoffice/pw/v1`, the three Argon2id costs (32-bit big-endian), the
+  salt, then the pqbox AEAD object, with everything before it authenticated
+  as associated data. Costs above pqbox's verification limits (256 MiB, 10
+  passes, 8 lanes) are refused before any work.
+- **Passkeys.** The WebAuthn PRF output goes through pqbox's HKDF-SHA-256 to a
+  key that encrypts a copy of the library key (pqbox AEAD).
+- **Live sessions.** Messages are encrypted with pqbox's AEAD
+  (XChaCha20-Poly1305) under the 256-bit key in the invite link.
+- **Integrity and randomness.** Stored blobs are checked against their SHA-256
+  (pqbox) in the index. Keys come from pqbox, which draws on the operating
+  system's CSPRNG (`crypto.getRandomValues` in the browser).
+- **No signatures.** sealoffice signs nothing, so pqbox's composite
+  signatures (ML-DSA-87 + ECDSA P-384) are not used. Sealed boxes do not
+  authenticate a sender: anyone with a key's public half could make one, and
+  sealoffice never stores or sends that public half on its own.
+
+pqbox 1.x offers Argon2id only as password hashing (PHC strings), with no key
+derivation from a given salt; the passphrase key is therefore derived with the
+`argon2` crate pqbox itself pins (RustCrypto), using pqbox's costs and limits.
+
+What does not go through pqbox, and why:
+
+- **Password-protected Office files** use Office Agile encryption (AES, SHA-512,
+  HMAC), which the Office file format imposes so that Office and LibreOffice
+  can open them.
+- **Deploy integrity checks** (the service worker and the PDF converter
+  download) use the browser's SHA-256 to compare files with `build-info.json`
+  and `SHA256SUMS`; the service worker checks the crypto module itself, so it
+  cannot depend on it.
+- **Live-session transport.** Trystero's Nostr signalling (secp256k1 event
+  signatures, its own encryption of connection offers) and WebRTC's DTLS are
+  imposed by those protocols; the messages they carry are encrypted with pqbox
+  on top.
+- **Identifiers** (document ids, blob names, live room ids, WebAuthn
+  challenges and salts) are random values from `crypto.getRandomValues`, not
+  keys.
+
+pqbox, and the post-quantum crates it is built on (RustCrypto's `ml-kem`),
+have not been independently audited; see pqbox's
+[threat model](https://github.com/maxgfr/pqbox/blob/main/THREAT_MODEL.md).
 
 ## Security model
 
 - **Unprotected library (an explicit opt-out).** Documents and the index are
-  still stored as age ciphertext, but the library key sits in the clear next
+  still stored as pqbox sealed boxes, but the library key sits in the clear next
   to them (`identity.key`). Anyone who can use this browser profile, or read its
   files, can open your documents. This keeps casual inspection of the storage
   from showing plain files; it is not protection against someone with access
   to your computer.
-- **Protected library.** Protecting generates a new age X25519 identity,
-  wraps it with your passphrase using age's scrypt recipient, and encrypts
-  every document and version again for it. The key that was in the clear then
+- **Protected library.** Protecting generates a new pqbox-max key, wraps it
+  with your passphrase (Argon2id, then pqbox's AEAD), and encrypts every
+  document and version again for it. The key that was in the clear then
   opens nothing. The switch is committed in an order that survives a crash or
   a closed tab: the library comes back either as it was or fully protected.
   The passphrase is never stored.
-- **Documents.** Each document and the library index are encrypted to the
-  library key. Every blob in OPFS is an age file (it starts with
-  `age-encryption.org/v1`). The index is authenticated before use, so a
-  tampered or swapped blob is reported as an error.
-- **Locked documents.** A locked document has its own age identity, wrapped
-  with the document passphrase (scrypt) and kept in the index. Its current
+- **Documents.** Each document and the library index are sealed to the
+  library key. Every blob in OPFS is a pqbox sealed box (it starts with
+  `PQB`), except the wrapped key, a passphrase file. Sealed boxes are
+  authenticated, and the index records each blob's SHA-256, so a tampered or
+  swapped blob is reported as an error.
+- **Locked documents.** A locked document has its own pqbox-max key, wrapped
+  with the document passphrase (Argon2id) and kept in the index. Its current
   bytes and all its versions are encrypted to that identity only, so the
   library key, the recovery key and the passkey cannot read it. While it is
   open the key stays in memory; it is dropped when you lock the library or
   reload the page. Backups keep locked documents encrypted, and they come back
   locked after a restore.
-- **Recovery key.** The recovery key file is the library's age identity in
-  plain text. Whoever holds it can read every document (except locked ones)
+- **Recovery key.** The recovery key file is the library's pqbox secret key
+  in plain text (standard base64, starting with `UFFCAgIC`), which the
+  `pqbox` command-line tool reads as it is. Whoever holds it can read every document (except locked ones)
   and every backup, without the passphrase. Keep it offline. Without the
   passphrase and the recovery key, the only way out is to delete everything
   from the lock screen.
-- **Passkey.** A passkey unlock wraps the library key with the output of the
-  WebAuthn PRF extension. The wrapped key is stored in OPFS; the PRF output is
-  never stored.
-- **Encrypted exports.** An age export is encrypted with a passphrase you
+- **Passkey.** A passkey unlock wraps the library key with a key derived
+  (HKDF-SHA-256) from the output of the WebAuthn PRF extension. The wrapped key
+  is stored in OPFS; the PRF output is never stored.
+- **Encrypted exports.** A `.pqb` export is encrypted with a passphrase you
   choose for that file; a protected Office export uses Office Agile
   encryption. Both are independent of the library.
 - **PDF exports** are not encrypted, like an original-file download. They are
@@ -142,7 +204,9 @@ Powered by [ibisOffice](https://github.com/ibisjp/ibis-office).
   key. On the live site, clearing data for `maxgfr.github.io` clears every
   project's data at once.
 - A weak passphrase can be brute-forced from a copy of the library or of a
-  locked document. scrypt slows this down; it does not prevent it.
+  locked document. Argon2id slows this down; it does not prevent it. A
+  quantum computer does not help against the passphrase or the sealed boxes,
+  but it does not make a weak passphrase stronger either.
 
 ## Verifying a deployment
 
@@ -166,32 +230,40 @@ curl -sO https://maxgfr.github.io/sealoffice/pkg/seal/seal_crypto_bg.wasm
 gh attestation verify seal_crypto_bg.wasm --repo maxgfr/sealoffice
 ```
 
-## Decrypting an export without sealoffice
+## Decrypting files without sealoffice
 
-An age export can be decrypted with the reference
-[age](https://github.com/FiloSottile/age) tool, using the passphrase you
-chose when exporting:
-
-```sh
-age -d -o report.docx report.docx.age
-```
-
-A library backup is an age file containing a tar archive, encrypted with the
-passphrase you chose for the backup:
+A file encrypted to the library key (a file linked on disk, or a document blob
+copied out of OPFS) is a raw pqbox sealed box. Open it with the
+[pqbox command-line tool](https://github.com/maxgfr/pqbox) (`cargo install
+pqbox-cli`) and the recovery key file:
 
 ```sh
-age -d sealoffice-backup-YYYY-MM-DD.tar.age | tar x
+pqbox open --key sealoffice-recovery-key.txt -i report.docx.pqb > report.docx
 ```
 
-Locked documents stay encrypted inside the archive; only sealoffice, with the
-document passphrase, opens them after a restore.
+A file linked to a locked document is sealed to that document's own key, which
+only sealoffice can unwrap with the document passphrase.
 
-A file linked on disk is encrypted to the library key; with a protected
-library, decrypt it with the recovery key:
+A `.pqb` export, a library backup and the file of a large share link are
+passphrase files (see [Cryptography](#cryptography)). There is no command for
+them in the pqbox CLI; with pqbox's Python package and `argon2-cffi`:
 
-```sh
-age -d -i sealoffice-recovery-key.txt file.age
+```python
+import pqbox  # pip install pqbox argon2-cffi
+from argon2.low_level import Type, hash_secret_raw
+
+data = open("report.docx.pqb", "rb").read()
+header, box = data[:44], data[44:]
+assert header[:16] == b"sealoffice/pw/v1"
+m, t, p = (int.from_bytes(header[i:i + 4], "big") for i in (16, 20, 24))
+key = hash_secret_raw(b"your passphrase", header[28:44], time_cost=t, memory_cost=m,
+                      parallelism=p, hash_len=32, type=Type.ID)
+open("report.docx", "wb").write(pqbox.decrypt(key, box, aad=header))
 ```
+
+A backup decrypted this way is a tar archive (`tar x`). Locked documents stay
+encrypted inside it; only sealoffice, with the document passphrase, opens them
+after a restore.
 
 A password-protected Office export opens in Microsoft Office, LibreOffice or
 any tool that supports Office Agile encryption.
@@ -211,7 +283,7 @@ python3 -m http.server -d dist 8080
 ```
 
 `scripts/build.sh` applies `patches/*.patch` to `vendor/ibis-office` (once),
-builds the editor, seal-crypto and seal-pdf wasm modules, bundles the page and
+builds the editor, seal-crypto (pqbox and Office encryption) and seal-pdf wasm modules, bundles the page and
 writes `dist/build-info.json` and `dist/SHA256SUMS`. `--crypto-only` builds only the
 seal-crypto module into `web/src/pkg/seal/` for the unit tests.
 

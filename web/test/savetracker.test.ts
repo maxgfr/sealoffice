@@ -5,7 +5,7 @@ import { MemoryStore } from '../src/store';
 import { Vault } from '../src/vault';
 import { crypto } from './seal';
 
-// bun ignores bunfig's [test] timeout, and the default is reset per file: scrypt needs the intended 120 s.
+// bun ignores bunfig's [test] timeout, and the default is reset per file: Argon2id needs the intended 120 s.
 setDefaultTimeout(120_000);
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);

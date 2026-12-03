@@ -4,7 +4,7 @@
 // snapshot; guests need no library (memory only) and may save a copy into theirs.
 import { Autosaver, SaveSignal } from '../autosave';
 import { setSaveBeforeLock } from '../lock';
-import type { SealCrypto } from '../crypto';
+import { loadCrypto, type SealCrypto } from '../crypto';
 import { assetBase, editorSaveHandler, loadEditor, type EditorModule } from '../editor';
 import { installEditorHooks, openTabHandler } from '../bridge';
 import { alert, button, confirm, errorMessage, form, h } from '../ui';
@@ -77,7 +77,7 @@ export async function bootLive(root: HTMLElement, deps: LiveDeps): Promise<void>
   const link = parseLiveLink(location.hash, rememberedHostDoc);
   if (!link) throw new Error('this live session link is incomplete');
   if (!deps.graphics) throw new Error('editing is unavailable in this browser: it has neither WebGPU nor WebGL2');
-  const key = await importSessionKey(link.key);
+  const key = importSessionKey(link.key, await loadCrypto());
   const invite = new URL(`live.html#r=${link.room}&k=${link.key}`, location.href).href;
   // The host's address bar shows the invite link, ready to share; this tab
   // remembers it is the host, so a reload still is.

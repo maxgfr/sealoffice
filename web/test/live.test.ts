@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, test } from 'bun:test';
-import { importSessionKey, newSessionSecrets, openMessage, sealMessage, SnapshotOrder } from '../src/live/protocol';
+import { importSessionKey, newSessionSecrets, openMessage, sealMessage, type SessionKey, SnapshotOrder } from '../src/live/protocol';
 import { type LiveEditor, LiveSession, type SessionEvents } from '../src/live/session';
 import { MemoryHub, RELAYS } from '../src/live/transport';
 import { editsText, keyGoesToEditor, parseLiveLink } from '../src/live/ui';
+import { crypto as seal } from './seal';
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 const text = (data: Uint8Array): string => new TextDecoder().decode(data);
@@ -12,6 +13,8 @@ const IDLE_MS = 1000;
 /** A user who typed long ago, or just now. */
 const paused = (): number => Date.now() - 60_000;
 const typing = (): number => Date.now();
+/** A fresh session key, as a new session link carries it. */
+const newKey = (): SessionKey => importSessionKey(newSessionSecrets(seal).key, seal);
 
 class FakeEditor implements LiveEditor {
   dirty = false;
@@ -33,10 +36,10 @@ async function pair(events: {
   hostTyped?: () => number;
   guestTyped?: () => number;
 } = {}): Promise<{
-  hub: MemoryHub; key: CryptoKey; host: LiveSession; guest: LiveSession; guestEditor: FakeEditor;
+  hub: MemoryHub; key: SessionKey; host: LiveSession; guest: LiveSession; guestEditor: FakeEditor;
 }> {
   const hub = new MemoryHub();
-  const key = await importSessionKey(newSessionSecrets().key);
+  const key = newKey();
   const host = new LiveSession(hub.join(), key, {
     host: true, name: 'Host', events: events.host, ...(events.releaseTimeoutMs === undefined ? {} : { releaseTimeoutMs: events.releaseTimeoutMs }),
     ...(events.hostTyped ? { idleMs: IDLE_MS, lastInput: events.hostTyped } : {}),
@@ -55,28 +58,41 @@ async function pair(events: {
 
 describe('live protocol', () => {
   test('messages round trip, bytes included', async () => {
-    const key = await importSessionKey(newSessionSecrets().key);
+    const key = newKey();
     const sealed = await sealMessage(key, { type: 'snapshot', seq: 3, name: 'a.docx', bytes: bytes('doc') });
     expect(text(sealed)).not.toContain('a.docx');
     const opened = await openMessage(key, sealed);
     expect(opened).toEqual({ type: 'snapshot', seq: 3, name: 'a.docx', bytes: bytes('doc') });
+    // A pqbox XChaCha20-Poly1305 object: header, then a fresh 24-byte nonce.
+    expect([...sealed.slice(0, 6)]).toEqual([0x50, 0x51, 0x42, 0x02, 0x31, 0x01]);
     const again = await sealMessage(key, { type: 'hello', name: 'x' });
-    expect(again.slice(0, 12)).not.toEqual(sealed.slice(0, 12));
+    expect(again.slice(6, 30)).not.toEqual(sealed.slice(6, 30));
   });
 
   test('tampered or foreign-key messages are rejected', async () => {
-    const key = await importSessionKey(newSessionSecrets().key);
-    const other = await importSessionKey(newSessionSecrets().key);
+    const key = newKey();
+    const other = newKey();
     const sealed = await sealMessage(key, { type: 'hello', name: 'x' });
     const tampered = sealed.slice();
     tampered[tampered.length - 1] = (tampered[tampered.length - 1] ?? 0) ^ 1;
     await expect(openMessage(key, tampered)).rejects.toThrow('live message rejected');
     await expect(openMessage(other, sealed)).rejects.toThrow('live message rejected');
-    await expect(importSessionKey('c2hvcnQ')).rejects.toThrow('damaged');
+    await expect(openMessage(key, sealed.slice(0, 20))).rejects.toThrow('live message rejected');
+    // Every byte is authenticated: header, nonce, ciphertext and tag.
+    for (let i = 0; i < sealed.length; i++) {
+      const flipped = sealed.slice();
+      flipped[i] = (flipped[i] ?? 0) ^ 1;
+      await expect(openMessage(key, flipped)).rejects.toThrow('live message rejected');
+    }
+    // Another protocol's ciphertext under the same key is refused (associated data).
+    const raw = seal.generate_key();
+    const foreign = seal.encrypt_with_key(raw, bytes('{"type":"hello","name":"x"}'), bytes('other'));
+    await expect(openMessage(importSessionKey(Buffer.from(raw).toString('base64url'), seal), foreign)).rejects.toThrow('live message rejected');
+    expect(() => importSessionKey('c2hvcnQ', seal)).toThrow('damaged');
   });
 
   test('auto requests, conditional releases and busy answers round trip; bad ones are refused', async () => {
-    const key = await importSessionKey(newSessionSecrets().key);
+    const key = newKey();
     for (const m of [
       { type: 'pen-request', name: 'G', auto: true },
       { type: 'pen-release', ifIdleMs: 5000 },
@@ -350,8 +366,8 @@ describe('live session', () => {
   test('foreign messages are dropped and reported', async () => {
     const rejected: unknown[] = [];
     const hub = new MemoryHub();
-    const key = await importSessionKey(newSessionSecrets().key);
-    const intruderKey = await importSessionKey(newSessionSecrets().key);
+    const key = newKey();
+    const intruderKey = newKey();
     const guest = new LiveSession(hub.join(), key, { host: false, name: 'G', events: { rejected: (e) => rejected.push(e) } });
     const editor = new FakeEditor();
     guest.attachEditor(editor);

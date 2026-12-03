@@ -4,7 +4,7 @@
 // (who started the session) hands the pen over on request, or on its own when
 // someone starts typing while the holder has paused; before it moves, the
 // holder saves and broadcasts its last changes, so no edit is lost.
-import { type LiveMessage, openMessage, sealMessage, SnapshotOrder } from './protocol';
+import { type LiveMessage, openMessage, sealMessage, type SessionKey, SnapshotOrder } from './protocol';
 import type { Transport } from './transport';
 
 /** The editor exports a session needs. */
@@ -52,7 +52,7 @@ export class LiveSession {
 
   constructor(
     private readonly transport: Transport,
-    private readonly key: CryptoKey,
+    private readonly key: SessionKey,
     private readonly options: {
       host: boolean;
       name: string;

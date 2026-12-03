@@ -5,10 +5,10 @@
 // restore. Locked documents ask for their passphrase before anything reads them.
 import type { Autosaver } from './autosave';
 import { createBackup, openBackup, restoreBackup } from './backup';
-import { type DiskLinks, pickAgeFile, pickSaveTarget } from './diskfile';
-import type { SealCrypto } from './crypto';
+import { type DiskLinks, pickEncryptedFile, pickSaveTarget } from './diskfile';
+import { ENCRYPTED_EXTENSION, type SealCrypto } from './crypto';
 import { canOfficeProtect, download, downloadPdf, exportDocument, type ExportFormat } from './exporter';
-import { extension, importFile, isDocumentName, type AskSecret } from './importer';
+import { decryptFile, extension, importFile, isDocumentName, withoutEncryptedExtension, type AskSecret } from './importer';
 import { newSessionSecrets } from './live/protocol';
 import { canPdf, isAbort } from './pdf';
 import { MAX_LINK_LENGTH, openShare, randomKey, shareFile, shareFragment, type SharedLink } from './share';
@@ -37,8 +37,8 @@ export const LIVE_PRIVACY = 'Connections go through public Nostr relays and dire
   'Everything sent is end-to-end encrypted.';
 
 /** Leaves for live.html as the host of a new session on library document `id`. */
-export function hostLive(id: string): void {
-  const { room, key } = newSessionSecrets();
+export function hostLive(id: string, seal: SealCrypto): void {
+  const { room, key } = newSessionSecrets(seal);
   location.assign(new URL(`live.html#r=${room}&k=${key}&h=${id}`, location.href).href);
 }
 
@@ -55,7 +55,7 @@ export class DocActions {
     private readonly seal: SealCrypto,
   ) {}
 
-  /** Enables "Open a .age from disk" and "Link to disk" (File System Access browsers). */
+  /** Enables "Open a .pqb from disk" and "Link to disk" (File System Access browsers). */
   attachDiskLinks(links: DiskLinks): void {
     this.links = links;
   }
@@ -154,7 +154,7 @@ export class DocActions {
       body.append(
         h('p', {}, when === null ? 'Downloads the last saved version.' : `Downloads the version saved ${formatDate(when)}.`),
         h('div', { class: 'choices' },
-          button('Encrypted .age file (passphrase)', () => close('age'), 'primary'),
+          button('Encrypted .pqb file (passphrase)', () => close('encrypted'), 'primary'),
           canOfficeProtect(entry.name) ? button('Password-protected Office file', () => close('office')) : null,
           button('Original file, not encrypted', () => close('plain')),
           canPdf(entry.name) ? button('PDF, not encrypted', () => close('pdf')) : null,
@@ -179,11 +179,11 @@ export class DocActions {
     }
     let secret = '';
     if (chosen !== 'plain') {
-      const word = chosen === 'age' ? 'passphrase' : 'password';
+      const word = chosen === 'encrypted' ? 'passphrase' : 'password';
       const values = await form({
-        title: chosen === 'age' ? 'Encrypt with a passphrase' : 'Protect with a password',
-        text: chosen === 'age'
-          ? 'Decrypt it later here, or with age -d.'
+        title: chosen === 'encrypted' ? 'Encrypt with a passphrase' : 'Protect with a password',
+        text: chosen === 'encrypted'
+          ? 'Decrypt it later here, with the same passphrase.'
           : 'Office apps ask for this password when opening the file.',
         // An imported Office file's own password is offered again; it can be changed.
         fields: [
@@ -202,7 +202,7 @@ export class DocActions {
     download(exportDocument({ name: entry.name, bytes: await read() }, chosen, secret, this.seal));
   }
 
-  /** Links `entry` to a new .age file on disk, or removes its link. True when changed. */
+  /** Links `entry` to a new .pqb file on disk, or removes its link. True when changed. */
   async toggleLink(entry: DocEntry): Promise<boolean> {
     const links = this.links;
     if (!links) return false;
@@ -212,7 +212,7 @@ export class DocActions {
     }
     if (!(await this.saveOpenDoc('Link'))) return false;
     const linked = await this.withDoc(entry, async () => {
-      const handle = await pickSaveTarget(`${entry.name}.age`);
+      const handle = await pickSaveTarget(`${entry.name}.${ENCRYPTED_EXTENSION}`);
       if (!handle) return false;
       await links.link(entry.id, handle, await this.vault.read(entry.id));
       return true;
@@ -220,29 +220,32 @@ export class DocActions {
     return linked === true;
   }
 
-  /** Imports a .age file from disk and keeps it linked; the new entry, or null. */
+  /** Imports a .pqb file from disk and keeps it linked; the new entry, or null. */
   async openFromDisk(): Promise<DocEntry | null> {
     const links = this.links;
     if (!links) return null;
-    const handle = await pickAgeFile();
+    const handle = await pickEncryptedFile();
     if (!handle) return null;
     const ct = await links.read(handle);
     let plain = links.tryVaultKey(ct);
     if (plain === null) {
+      const byPassphrase = this.seal.is_passphrase_file(ct);
       const values = await form({
-        title: 'Decrypt age file',
-        text: `"${handle.name}" is not encrypted to this library's key. Enter its passphrase.`,
-        fields: [{ name: 'secret', label: 'Passphrase', type: 'password' }],
+        title: 'Decrypt file',
+        text: byPassphrase
+          ? `"${handle.name}" is not encrypted to this library's key. Enter its passphrase.`
+          : `"${handle.name}" is not encrypted to this library's key. Paste the secret key it was encrypted to.`,
+        fields: [{ name: 'secret', label: byPassphrase ? 'Passphrase' : 'Secret key', type: 'password' }],
         submit: 'Decrypt',
         validate: (v) => {
-          plain = this.seal.decrypt_passphrase(ct, v.secret ?? '');
+          plain = decryptFile(ct, v.secret ?? '', this.seal);
           return null;
         },
       });
       if (!values) return null;
     }
     if (plain === null) return null;
-    const name = handle.name.toLowerCase().endsWith('.age') ? handle.name.slice(0, -'.age'.length) : handle.name;
+    const name = withoutEncryptedExtension(handle.name);
     if (!isDocumentName(name)) throw new Error(`"${name}" is not a supported document`);
     const entry = await this.vault.write(this.vault.uniqueName(name), plain);
     // From now on the file holds what the library holds, encrypted to the library key.
@@ -262,7 +265,7 @@ export class DocActions {
       'Start',
     ))) return;
     if (!(await this.saveOpenDoc('Start'))) return;
-    hostLive(entry.id);
+    hostLive(entry.id, this.seal);
   }
 
   /** Makes a share link for the saved version of `id`. */
@@ -285,7 +288,7 @@ export class DocActions {
 
   private async shareChosen(entry: DocEntry, mode: 'link' | 'separate'): Promise<void> {
     const id = entry.id;
-    let key = randomKey();
+    let key = randomKey(this.seal);
     if (mode === 'separate') {
       const values = await form({
         title: 'Share passphrase',
@@ -341,8 +344,8 @@ export class DocActions {
         if (!values) return null;
       }
     } else {
-      await alert('Choose the file', `Pick "${link.name}.age", the file that came with this link.`);
-      const file = await pickLocalFile('.age');
+      await alert('Choose the file', `Pick "${link.name}.${ENCRYPTED_EXTENSION}", the file that came with this link.`);
+      const file = await pickLocalFile(`.${ENCRYPTED_EXTENSION}`);
       if (!file) return null;
       doc = { name: link.name, bytes: this.seal.decrypt_passphrase(new Uint8Array(await file.arrayBuffer()), link.key) };
     }
@@ -360,7 +363,7 @@ export class DocActions {
     const values = await form({
       title: 'Back up library',
       text: 'Every document goes into one archive encrypted with this passphrase, without the version history. ' +
-        'Locked documents stay locked inside it. Restore it here, or open it with age -d backup.tar.age | tar x.',
+        'Locked documents stay locked inside it. Restore it here, with the same passphrase.',
       fields: [
         { name: 'secret', label: 'Backup passphrase', type: 'password', autocomplete: 'new-password' },
         { name: 'repeat', label: 'Repeat backup passphrase', type: 'password', autocomplete: 'new-password' },
@@ -377,7 +380,7 @@ export class DocActions {
 
   /** Adds the documents of a backup to the library; true when some were added. */
   async restore(): Promise<boolean> {
-    const file = await pickLocalFile('.age');
+    const file = await pickLocalFile(`.${ENCRYPTED_EXTENSION}`);
     if (!file) return false;
     const bytes = new Uint8Array(await file.arrayBuffer());
     let count = 0;
@@ -623,13 +626,22 @@ function showLink(title: string, text: string, link: string): Promise<void> {
   }, undefined);
 }
 
+const SECRET_PROMPTS = {
+  'passphrase': { title: 'Encrypted file', label: 'Passphrase', text: (name: string) => `Enter the passphrase for "${name}".` },
+  'secret-key': {
+    title: 'Encrypted file',
+    label: 'Secret key',
+    text: (name: string) => `"${name}" is encrypted to a sealoffice key. Paste that secret key, or the content of sealoffice-recovery-key.txt.`,
+  },
+  'office-password': { title: 'Password-protected file', label: 'Password', text: (name: string) => `"${name}" is protected with a password.` },
+} as const;
+
 const askSecret: AskSecret = async ({ kind, fileName }) => {
+  const prompt = SECRET_PROMPTS[kind];
   const values = await form({
-    title: kind === 'age-passphrase' ? 'Decrypt age file' : 'Password-protected file',
-    text: kind === 'age-passphrase'
-      ? `Enter the passphrase for "${fileName}", or an AGE-SECRET-KEY-1… identity.`
-      : `"${fileName}" is protected with a password.`,
-    fields: [{ name: 'secret', label: kind === 'age-passphrase' ? 'Passphrase or secret key' : 'Password', type: 'password' }],
+    title: prompt.title,
+    text: prompt.text(fileName),
+    fields: [{ name: 'secret', label: prompt.label, type: 'password' }],
     submit: 'Decrypt',
   });
   return values?.secret ?? null;
@@ -641,5 +653,5 @@ export function withExtension(name: string, ext: string): string | null {
   if (!trimmed) return null;
   const current = extension(trimmed);
   if (current === ext) return trimmed;
-  return isDocumentName(trimmed) || current === 'age' ? null : `${trimmed}.${ext}`;
+  return isDocumentName(trimmed) || current === ENCRYPTED_EXTENSION ? null : `${trimmed}.${ext}`;
 }
