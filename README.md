@@ -80,14 +80,15 @@ exceptions listed further down:
   then HKDF-SHA-256 and XChaCha20-Poly1305). This is meant to keep a copy of
   the storage recorded today unreadable to a future quantum computer
   ("harvest now, decrypt later"), as long as ML-KEM-1024 holds.
-- **Passphrases.** A passphrase goes through Argon2id with pqbox's default
-  costs (64 MiB, 3 passes, 1 lane, 16-byte random salt), and the result is the
-  key of a pqbox XChaCha20-Poly1305 ciphertext. This protects the library key,
-  locked documents' keys, `.pqb` exports, backups and share links. A passphrase
-  file is `sealoffice/pw/v1`, the three Argon2id costs (32-bit big-endian), the
-  salt, then the pqbox AEAD object, with everything before it authenticated
-  as associated data. Costs above pqbox's verification limits (256 MiB, 10
-  passes, 8 lanes) are refused before any work.
+- **Passphrases.** A passphrase goes through pqbox's Argon2id key derivation
+  (`password::derive_key`, 64 MiB, 3 passes, 1 lane, 16-byte random salt), and
+  the result is the key of a pqbox XChaCha20-Poly1305 ciphertext. This
+  protects the library key, locked documents' keys, `.pqb` exports, backups
+  and share links. A passphrase file is `sealoffice/passphrase`, a format
+  version byte (`2`), the salt, then the pqbox AEAD object, with everything
+  before it authenticated as associated data. The Argon2id costs belong to the
+  format version and are never read from the file; a file of another version
+  is refused before any work.
 - **Passkeys.** The WebAuthn PRF output goes through pqbox's HKDF-SHA-256 to a
   key that encrypts a copy of the library key (pqbox AEAD).
 - **Live sessions.** Messages are encrypted with pqbox's AEAD
@@ -99,10 +100,6 @@ exceptions listed further down:
   signatures (ML-DSA-87 + ECDSA P-384) are not used. Sealed boxes do not
   authenticate a sender: anyone with a key's public half could make one, and
   sealoffice never stores or sends that public half on its own.
-
-pqbox 1.x offers Argon2id only as password hashing (PHC strings), with no key
-derivation from a given salt; the passphrase key is therefore derived with the
-`argon2` crate pqbox itself pins (RustCrypto), using pqbox's costs and limits.
 
 What does not go through pqbox, and why:
 
@@ -246,18 +243,15 @@ only sealoffice can unwrap with the document passphrase.
 
 A `.pqb` export, a library backup and the file of a large share link are
 passphrase files (see [Cryptography](#cryptography)). There is no command for
-them in the pqbox CLI; with pqbox's Python package and `argon2-cffi`:
+them in the pqbox CLI; with pqbox's Python package (1.1 or later):
 
 ```python
-import pqbox  # pip install pqbox argon2-cffi
-from argon2.low_level import Type, hash_secret_raw
+import pqbox  # pip install "pqbox>=1.1"
 
 data = open("report.docx.pqb", "rb").read()
-header, box = data[:44], data[44:]
-assert header[:16] == b"sealoffice/pw/v1"
-m, t, p = (int.from_bytes(header[i:i + 4], "big") for i in (16, 20, 24))
-key = hash_secret_raw(b"your passphrase", header[28:44], time_cost=t, memory_cost=m,
-                      parallelism=p, hash_len=32, type=Type.ID)
+header, box = data[:38], data[38:]
+assert header[:22] == b"sealoffice/passphrase\x02"  # format version 2
+key = pqbox.password_derive_key("your passphrase", header[22:38], m_cost=65536, t_cost=3, p_cost=1)
 open("report.docx", "wb").write(pqbox.decrypt(key, box, aad=header))
 ```
 

@@ -9,15 +9,16 @@
 //! - a key ([`Identity`]) is a pqbox-max KEM secret key; its text form is the
 //!   standard base64 of the serialized key, which `pqbox open --key` reads;
 //! - data encrypted to a key is a raw pqbox sealed box (`PQB`, version 2, type 0x21);
-//! - a passphrase file is `sealoffice/pw/v1` ‖ Argon2id m_cost, t_cost,
-//!   p_cost (u32, big-endian) ‖ 16-byte salt ‖ a pqbox AEAD object
-//!   (XChaCha20-Poly1305) under the Argon2id output, with everything before it
-//!   as associated data.
+//! - a passphrase file is `sealoffice/passphrase` ‖ a format version byte (2)
+//!   ‖ 16-byte salt ‖ a pqbox AEAD object (XChaCha20-Poly1305) under the key
+//!   pqbox's `password::derive_key` (Argon2id) derives, with everything before
+//!   it as associated data. The Argon2id costs are constants of the format
+//!   version (64 MiB, 3 passes, 1 lane in version 2), never read from the file,
+//!   and a file of any other version is refused.
 //!
 //! Secrets stay inside this module: keys are opaque [`Identity`] handles and
 //! every copy of a key or passphrase held here is zeroized.
 
-use argon2::{Argon2, Version};
 use base64ct::{Base64, Encoding};
 use getrandom::SysRng;
 use pqbox::aead::{self, Algorithm};
@@ -27,10 +28,15 @@ use rand_core::UnwrapErr;
 use wasm_bindgen::prelude::*;
 use zeroize::Zeroizing;
 
-/// The start of a passphrase file.
-const PASSPHRASE_MAGIC: &[u8; 16] = b"sealoffice/pw/v1";
-/// Magic, three Argon2id costs and the salt.
-const PASSPHRASE_HEADER_LEN: usize = PASSPHRASE_MAGIC.len() + 12 + password::SALT_LEN;
+/// The start of a passphrase file, whatever its format version.
+const PASSPHRASE_MAGIC: &[u8; 21] = b"sealoffice/passphrase";
+/// The passphrase file format version this build writes and reads; the byte after the magic.
+const PASSPHRASE_VERSION: u8 = 2;
+/// Argon2id costs of passphrase format version 2: pqbox's defaults, pinned here so that a
+/// change of default in pqbox cannot change the format. A new cost means a new version.
+const PASSPHRASE_V2_PARAMS: password::Params = password::Params { m_cost: 64 * 1024, t_cost: 3, p_cost: 1 };
+/// Magic, version byte and salt.
+const PASSPHRASE_HEADER_LEN: usize = PASSPHRASE_MAGIC.len() + 1 + password::SALT_LEN;
 /// HKDF info and AEAD associated data of a key wrapped by a passkey's PRF output.
 const PRF_CONTEXT: &[u8] = b"sealoffice/v1/passkey-wrap";
 /// WebAuthn PRF outputs are 32 bytes.
@@ -166,19 +172,17 @@ pub fn encrypt_to(recipient: &str, plain: &[u8]) -> Result<Vec<u8>> {
     pqbox::seal(&public, plain, &mut rng()).map_err(|_| Error::new("encryption failed"))
 }
 
-/// Encrypts `plain` with a passphrase: Argon2id (pqbox's default costs) derives
-/// the key of a pqbox XChaCha20-Poly1305 ciphertext.
+/// Encrypts `plain` with a passphrase: pqbox's Argon2id key derivation (the costs of
+/// format version 2) gives the key of a pqbox XChaCha20-Poly1305 ciphertext.
 #[wasm_bindgen]
 pub fn encrypt_passphrase(plain: &[u8], passphrase: &str) -> Result<Vec<u8>> {
     if passphrase.is_empty() {
         return Err(Error::new("empty passphrase"));
     }
-    let params = password::Params::default();
-    let mut salt = [0u8; password::SALT_LEN];
-    getrandom::fill(&mut salt).map_err(|_| Error::new("no secure random source"))?;
-    let header = passphrase_header(params, &salt);
-    let key = derive_passphrase_key(passphrase, &salt, params)?;
-    let ct = aead::encrypt(Algorithm::XChaCha20Poly1305, &key[..], plain, &header, &mut rng())
+    let salt = password::generate_salt(&mut rng());
+    let header = passphrase_header(&salt);
+    let key = derive_passphrase_key(passphrase, &salt)?;
+    let ct = aead::encrypt(Algorithm::XChaCha20Poly1305, key.as_bytes(), plain, &header, &mut rng())
         .map_err(|_| Error::new("encryption failed"))?;
     Ok([&header[..], &ct].concat())
 }
@@ -222,7 +226,7 @@ pub fn is_sealed_box(bytes: &[u8]) -> bool {
     matches!(format::parse(bytes), Ok((header, _)) if header.kind == Kind::SealedBox)
 }
 
-/// Whether `bytes` is a sealoffice passphrase file.
+/// Whether `bytes` is a sealoffice passphrase file, of any format version.
 #[wasm_bindgen]
 pub fn is_passphrase_file(bytes: &[u8]) -> bool {
     bytes.starts_with(PASSPHRASE_MAGIC)
@@ -264,47 +268,35 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     hash::sha256(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn passphrase_header(params: password::Params, salt: &[u8; password::SALT_LEN]) -> [u8; PASSPHRASE_HEADER_LEN] {
+fn passphrase_header(salt: &[u8; password::SALT_LEN]) -> [u8; PASSPHRASE_HEADER_LEN] {
     let mut header = [0u8; PASSPHRASE_HEADER_LEN];
     let (magic, rest) = header.split_at_mut(PASSPHRASE_MAGIC.len());
     magic.copy_from_slice(PASSPHRASE_MAGIC);
-    let (costs, salt_out) = rest.split_at_mut(12);
-    costs[0..4].copy_from_slice(&params.m_cost.to_be_bytes());
-    costs[4..8].copy_from_slice(&params.t_cost.to_be_bytes());
-    costs[8..12].copy_from_slice(&params.p_cost.to_be_bytes());
-    salt_out.copy_from_slice(salt);
+    rest[0] = PASSPHRASE_VERSION;
+    rest[1..].copy_from_slice(salt);
     header
 }
 
-/// The Argon2id output for `passphrase`, refusing costs above pqbox's verification limits
-/// (a file's costs come from whoever wrote it).
-fn derive_passphrase_key(passphrase: &str, salt: &[u8], params: password::Params) -> Result<Zeroizing<[u8; aead::KEY_LEN]>> {
-    let limits = password::Limits::DEFAULT;
-    if params.m_cost > limits.max_m_cost || params.t_cost > limits.max_t_cost || params.p_cost > limits.max_p_cost {
-        return Err(Error::new("passphrase work factor too high"));
-    }
-    let argon_params = argon2::Params::new(params.m_cost, params.t_cost, params.p_cost, Some(aead::KEY_LEN))
-        .map_err(|_| Error::new("damaged encrypted file"))?;
-    let mut key = Zeroizing::new([0u8; aead::KEY_LEN]);
-    Argon2::new(argon2::Algorithm::Argon2id, Version::V0x13, argon_params)
-        .hash_password_into(passphrase.as_bytes(), salt, &mut key[..])
-        .map_err(|_| Error::new("damaged encrypted file"))?;
-    Ok(key)
+/// The key pqbox derives (Argon2id, the costs of format version 2) from `passphrase`.
+fn derive_passphrase_key(passphrase: &str, salt: &[u8]) -> Result<password::DerivedKey> {
+    password::derive_key(passphrase.as_bytes(), salt, PASSPHRASE_V2_PARAMS, aead::KEY_LEN)
+        .map_err(|_| Error::new("key derivation failed"))
 }
 
 fn decrypt_passphrase_inner(ct: &[u8], passphrase: &str) -> Result<Zeroizing<Vec<u8>>> {
     if !is_passphrase_file(ct) {
         return Err(Error::new("not a sealoffice passphrase file"));
     }
+    match ct.get(PASSPHRASE_MAGIC.len()) {
+        Some(&PASSPHRASE_VERSION) => {}
+        Some(_) => return Err(Error::new("this file was encrypted by another version of sealoffice")),
+        None => return Err(Error::new("damaged encrypted file")),
+    }
     let Some((header, body)) = ct.split_first_chunk::<PASSPHRASE_HEADER_LEN>() else {
         return Err(Error::new("damaged encrypted file"));
     };
-    let cost = |at: usize| u32::from_be_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]]);
-    let base = PASSPHRASE_MAGIC.len();
-    let params = password::Params { m_cost: cost(base), t_cost: cost(base + 4), p_cost: cost(base + 8) };
-    let salt = &header[base + 12..];
-    let key = derive_passphrase_key(passphrase, salt, params)?;
-    aead_open(&key[..], body, header).map_err(|e| match e {
+    let key = derive_passphrase_key(passphrase, &header[PASSPHRASE_MAGIC.len() + 1..])?;
+    aead_open(key.as_bytes(), body, header).map_err(|e| match e {
         pqbox::Error::Decrypt => Error::new("wrong passphrase"),
         _ => Error::new("damaged encrypted file"),
     })
@@ -432,10 +424,9 @@ mod tests {
     #[test]
     fn passphrase_round_trip() {
         let ct = encrypt_passphrase(b"plain bytes", "pw").unwrap();
-        assert!(ct.starts_with(PASSPHRASE_MAGIC));
+        assert!(ct.starts_with(b"sealoffice/passphrase\x02"));
+        assert!(is_passphrase_file(&ct));
         assert!(!is_sealed_box(&ct));
-        // pqbox's default Argon2id costs: 64 MiB, 3 passes, 1 lane.
-        assert_eq!(&ct[16..28], &[0, 1, 0, 0, 0, 0, 0, 3, 0, 0, 0, 1]);
         assert_eq!(decrypt_passphrase(&ct, "pw").unwrap(), b"plain bytes");
         assert_eq!(decrypt_passphrase(&ct, "nope").unwrap_err().message(), "wrong passphrase");
         assert_eq!(encrypt_passphrase(b"x", "").unwrap_err().message(), "empty passphrase");
@@ -444,29 +435,53 @@ mod tests {
     }
 
     #[test]
+    fn passphrase_costs_are_those_of_version_2() {
+        assert_eq!(PASSPHRASE_V2_PARAMS.m_cost, 65536);
+        assert_eq!(PASSPHRASE_V2_PARAMS.t_cost, 3);
+        assert_eq!(PASSPHRASE_V2_PARAMS.p_cost, 1);
+    }
+
+    /// A version 2 file, fixed: every later build (and pqbox release) must still open it.
+    /// pqbox's Python package decrypts the same bytes (see the README recipe).
+    #[test]
+    fn passphrase_known_answer() {
+        const FILE: &str = "7365616c6f66666963652f70617373706872617365028cf611c58789933a2c5e418894abf95450514202310142e785b15214536fb2d8dd036c3dda7b1ffb5eb4839a7b37a4cc976000dc575ad335c13db5da0ca664bb705de5e9e2b3f7420954";
+        let bytes: Vec<u8> = (0..FILE.len()).step_by(2).map(|i| u8::from_str_radix(&FILE[i..i + 2], 16).unwrap()).collect();
+        assert_eq!(decrypt_passphrase(&bytes, "correct horse").unwrap(), b"known answer");
+        assert_eq!(decrypt_passphrase(&bytes, "correct horses").unwrap_err().message(), "wrong passphrase");
+    }
+
+    #[test]
     fn passphrase_tamper_is_detected() {
         let ct = encrypt_passphrase(&[3u8; 300], "pw").unwrap();
-        // Header (costs, salt) and ciphertext: every field is authenticated or feeds the key.
-        for i in [16, 19, 20, 27, 28, 43, 44, 50, 60, 80, ct.len() - 1] {
+        // Header (magic, version, salt) and ciphertext: every field is checked, authenticated or feeds the key.
+        for i in [0, 20, 21, 22, 37, 38, 45, 60, 80, ct.len() - 1] {
             let mut bad = ct.clone();
             bad[i] ^= 0x01;
             assert!(decrypt_passphrase(&bad, "pw").is_err(), "a flip at byte {i} went unnoticed");
         }
         assert!(decrypt_passphrase(&ct[..ct.len() - 1], "pw").is_err());
-        assert!(decrypt_passphrase(&ct[..40], "pw").is_err());
+        assert!(decrypt_passphrase(&ct[..30], "pw").is_err());
+        assert!(decrypt_passphrase(&ct[..21], "pw").is_err());
         assert_eq!(decrypt_passphrase(b"PK\x03\x04", "pw").unwrap_err().message(), "not a sealoffice passphrase file");
     }
 
     #[test]
-    fn passphrase_costs_above_the_limits_are_refused() {
+    fn other_passphrase_versions_are_refused() {
         let ct = encrypt_passphrase(b"x", "pw").unwrap();
-        for (at, value) in [(16, password::MAX_M_COST + 1), (20, password::MAX_T_COST + 1), (24, password::MAX_P_COST + 1), (16, u32::MAX)] {
-            let mut bad = ct.clone();
-            bad[at..at + 4].copy_from_slice(&value.to_be_bytes());
+        for version in [0u8, 1, 3, 0xff] {
+            let mut other = ct.clone();
+            other[21] = version;
+            assert!(is_passphrase_file(&other));
             let start = std::time::Instant::now();
-            assert_eq!(decrypt_passphrase(&bad, "pw").unwrap_err().message(), "passphrase work factor too high");
+            assert_eq!(decrypt_passphrase(&other, "pw").unwrap_err().message(), "this file was encrypted by another version of sealoffice");
+            // Refused before any key derivation.
             assert!(start.elapsed() < std::time::Duration::from_millis(50));
         }
+        // The first pqbox-based format (`sealoffice/pw/v1`, with its costs in the file) is gone.
+        let legacy = [&b"sealoffice/pw/v1"[..], &[0, 1, 0, 0, 0, 0, 0, 3, 0, 0, 0, 1], &[0u8; 60]].concat();
+        assert!(!is_passphrase_file(&legacy));
+        assert_eq!(decrypt_passphrase(&legacy, "pw").unwrap_err().message(), "not a sealoffice passphrase file");
     }
 
     #[test]

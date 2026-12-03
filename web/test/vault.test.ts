@@ -10,7 +10,8 @@ setDefaultTimeout(120_000);
 const PASS = 'correct horse battery';
 /** A pqbox-max sealed box: `PQB`, version 2, type 0x21, suite 0x02. */
 const SEALED_BOX = [0x50, 0x51, 0x42, 0x02, 0x21, 0x02];
-const PASSPHRASE_MAGIC = new TextEncoder().encode('sealoffice/pw/v1');
+/** A sealoffice passphrase file, format version 2. */
+const PASSPHRASE_MAGIC = new TextEncoder().encode('sealoffice/passphrase\x02');
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 const text = (data: Uint8Array): string => new TextDecoder().decode(data);
 

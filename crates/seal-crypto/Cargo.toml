@@ -10,11 +10,9 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-# Every key, sealed box, AEAD ciphertext and hash goes through pqbox (suite pqbox-max).
-pqbox = "1"
-# pqbox 1.x has Argon2id only as PHC hash/verify; passphrase keys are derived with the
-# same RustCrypto crate pqbox pins, with pqbox's default costs and limits.
-argon2 = { version = "0.6", default-features = false, features = ["zeroize"] }
+# Every key, sealed box, AEAD ciphertext, passphrase key and hash goes through pqbox
+# (suite pqbox-max); 1.1 adds `password::derive_key`.
+pqbox = "1.1.0"
 base64ct = { version = "1", features = ["alloc"] }
 getrandom = { version = "0.4", features = ["sys_rng"] }
 rand_core = "0.10"

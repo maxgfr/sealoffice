@@ -24,10 +24,12 @@ const EXPORT_PASSPHRASE = 'export horse battery staple';
 const DOC_PASSPHRASE = 'document horse staple';
 /** How a pqbox-max sealed box starts (`PQB`, version 2, type 0x21, suite 0x02), as text. */
 const SEALED_HEADER = 'PQB\x02\x21\x02';
-/** How a sealoffice passphrase file (Argon2id, then pqbox AEAD) starts. */
-const PASSPHRASE_HEADER = 'sealoffice/pw/v1';
+/** How a sealoffice passphrase file (format version 2: Argon2id, then pqbox AEAD) starts. */
+const PASSPHRASE_HEADER = 'sealoffice/passphrase\x02';
+/** How a pqbox XChaCha20-Poly1305 ciphertext starts (`PQB`, version 2, type 0x31, cipher 0x01): the passkey copy of the library key. */
+const AEAD_HEADER = 'PQB\x02\x31\x01';
 const isEncrypted = (head: string | undefined): boolean =>
-  head !== undefined && (head.startsWith(SEALED_HEADER) || head.startsWith(PASSPHRASE_HEADER));
+  head !== undefined && [SEALED_HEADER, PASSPHRASE_HEADER, AEAD_HEADER].some((h) => head.startsWith(h));
 const EXCEL = 'Workbook.xlsx';
 const POWERPOINT = 'Presentation.pptx';
 
@@ -52,7 +54,7 @@ async function opfs(page: Page): Promise<Record<string, { head: string; hash: st
           const bytes = new Uint8Array(await file.arrayBuffer());
           const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
           out[`${prefix}${name}`] = {
-            head: new TextDecoder().decode(bytes.slice(0, 16)),
+            head: new TextDecoder().decode(bytes.slice(0, 24)),
             hash: Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join(''),
           };
         }

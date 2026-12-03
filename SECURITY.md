@@ -37,11 +37,12 @@ deployment pipeline.
   readable without the passphrase or password chosen for it.
 - **Harvest now, decrypt later.** Everything sealoffice encrypts with a key
   uses pqbox's `pqbox-max` suite (ML-KEM-1024 + ECDH P-384 hybrid KEM,
-  XChaCha20-Poly1305), and passphrases go through Argon2id (64 MiB, 3
-  passes) into pqbox's AEAD. A copy of the storage, a backup, an export, a
-  share link or recorded live-session traffic must stay unreadable to an
-  adversary who later has a quantum computer, as long as ML-KEM-1024 or P-384
-  holds and the passphrase is not guessed.
+  XChaCha20-Poly1305), and passphrases go through pqbox's Argon2id (64 MiB,
+  3 passes, fixed by the file format version) into pqbox's AEAD. A copy of
+  the storage, a backup, an export, a share link or recorded live-session
+  traffic must stay unreadable to an adversary who later has a quantum
+  computer, as long as ML-KEM-1024 or P-384 holds and the passphrase is not
+  guessed.
 - **Not covered by pqbox, by design.** Password-protected Office files use
   Office Agile encryption (imposed by the format). Live sessions rely on
   Trystero (Nostr, secp256k1) and WebRTC (DTLS) for transport; their messages
