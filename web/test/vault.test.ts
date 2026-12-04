@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { MemoryStore } from '../src/store';
-import { DocLockedError, MAX_VERSIONS, parseRecoveryKey, recoveryKeyFile, Vault, VaultLockedError } from '../src/vault';
+import { DocLockedError, isSweepable, MAX_VERSIONS, parseRecoveryKey, recoveryKeyFile, Vault, VaultLockedError } from '../src/vault';
 import { crypto } from './seal';
 
 // bun ignores bunfig's [test] timeout, and the default is reset per file: Argon2id needs the intended 120 s.
@@ -637,5 +637,31 @@ describe('vault', () => {
     expect(text(await reopened.read(a.id))).toBe('a2');
     expect(text(await reopened.readVersion(a.id, 0))).toBe('a1');
     expect(reopened.list().map((e) => e.name)).toEqual(['a.docx']);
+  });
+});
+
+describe('orphan sweep', () => {
+  test('only docs/*.pqb blobs can be swept', () => {
+    expect(isSweepable('docs/a.0011.pqb')).toBe(true);
+    expect(isSweepable('docs/0b1e5a3c-58f0-4b9e-9a8e-2f6c1d2e3f40.0123456789abcdef.age')).toBe(false);
+    expect(isSweepable('docs/a.0011.pqb.age')).toBe(false);
+    expect(isSweepable('docs/notes.txt')).toBe(false);
+    expect(isSweepable('docs/sub/a.pqb')).toBe(false);
+    expect(isSweepable('index.pqb')).toBe(false);
+    expect(isSweepable('identity.age')).toBe(false);
+  });
+
+  test('unlock removes unnamed .pqb blobs and leaves every other file under docs/', async () => {
+    const { store, vault } = await fresh();
+    const a = await vault.write('a.docx', bytes('kept'));
+    const orphan = `docs/${a.id}.deadbeef.pqb`;
+    const others = ['docs/0b1e5a3c-58f0-4b9e-9a8e-2f6c1d2e3f40.0123456789abcdef.age', 'docs/notes.txt', 'docs/sub/x.pqb'];
+    store.blobs.set(orphan, bytes('stale'));
+    for (const key of others) store.blobs.set(key, bytes('other'));
+    vault.lock();
+    await vault.unlock(PASS);
+    expect(store.blobs.has(orphan)).toBe(false);
+    for (const key of others) expect(text(store.blobs.get(key)!)).toBe('other');
+    expect(text(await vault.read(a.id))).toBe('kept');
   });
 });

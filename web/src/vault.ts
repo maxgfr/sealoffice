@@ -74,6 +74,7 @@ export interface PasskeyInfo {
   salt: string;
 }
 const DOCS_PREFIX = 'docs/';
+const DOC_SUFFIX = '.pqb';
 const docKey = (id: string): string => `${DOCS_PREFIX}${id}.${randomHex()}.pqb`;
 
 /** Where the library stands: none yet, open (key in the clear) or protected by a passphrase. */
@@ -770,7 +771,7 @@ export class Vault {
   private async sweepOrphans(): Promise<void> {
     const live = new Set(this.entries.flatMap((e) => [e.blob, ...e.versions.map((v) => v.blob)]));
     for (const key of await this.store.list()) {
-      if (key.startsWith(DOCS_PREFIX) && !live.has(key)) await this.dropBlob(key);
+      if (isSweepable(key) && !live.has(key)) await this.dropBlob(key);
     }
   }
 
@@ -811,6 +812,15 @@ export class Vault {
     const json = JSON.stringify({ version: INDEX_VERSION, docs: this.entries });
     await this.store.put(INDEX_KEY, identity.encrypt(new TextEncoder().encode(json)));
   }
+}
+
+/**
+ * Whether the orphan sweep may delete `key`: only `docs/<name>.pqb`, a blob
+ * this format writes. Any other file under docs/ (one of another format above
+ * all) is never touched.
+ */
+export function isSweepable(key: string): boolean {
+  return key.startsWith(DOCS_PREFIX) && key.endsWith(DOC_SUFFIX) && !key.slice(DOCS_PREFIX.length).includes('/');
 }
 
 /** Throws unless `prf` is a 32-byte WebAuthn PRF output. */
