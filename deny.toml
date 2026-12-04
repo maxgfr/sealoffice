@@ -1,0 +1,74 @@
+# cargo deny check: known vulnerabilities, licenses, bans and where crates come from.
+# vendor/ibis-office (the editor, a git submodule) keeps its own deny.toml; this one
+# covers the workspace: seal-crypto and seal-pdf.
+
+[graph]
+all-features = true
+# The targets sealoffice builds: the wasm modules it ships and the hosts the tests run
+# on. Listing them leaves out dependencies behind custom cfgs no real build sets, such
+# as libcrux's `cfg(hax)` (its proof tooling, which pulls the unmaintained
+# proc-macro-error2), reached through pqbox's ML-KEM.
+targets = [
+  "wasm32-unknown-unknown",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-apple-darwin",
+  "aarch64-apple-darwin",
+]
+
+[advisories]
+version = 2
+yanked = "deny"
+# Unmaintained crates are reported for direct and transitive dependencies alike.
+unmaintained = "all"
+# All reached only through office2pdf (seal-pdf, the PDF export wasm module the page
+# loads on the first export), which pulls in Typst. Each entry names its path.
+# Added 2026-12-04; drop each one once office2pdf / Typst move off the crate.
+ignore = [
+  { id = "RUSTSEC-2026-0194", reason = "quick-xml 0.38.4 via typst-library -> hayagriva -> citationberg, which parses CSL styles for Typst bibliographies: office2pdf never emits one and its Typst world serves no file but its own source and images, so only Typst's bundled CSL data reaches it, never user input" },
+  { id = "RUSTSEC-2026-0195", reason = "quick-xml 0.38.4 NsReader via typst-library -> hayagriva -> citationberg; same path as RUSTSEC-2026-0194, Typst's bundled CSL data only" },
+  { id = "RUSTSEC-2025-0141", reason = "bincode 1 (unmaintained) via typst-library -> two-face / syntect, which decodes the syntax sets bundled in the binary, not document text" },
+  { id = "RUSTSEC-2026-0543", reason = "chrono (unmaintained) via office2pdf -> office2pdf-umya-spreadsheet, for spreadsheet dates" },
+  { id = "RUSTSEC-2024-0436", reason = "paste (unmaintained proc-macro, build time only) via typst-library -> hayagriva / biblatex, and image -> ravif -> rav1e" },
+  { id = "RUSTSEC-2026-0206", reason = "rustybuzz (unmaintained) via typst-library, typst-layout and krilla: Typst's text shaper" },
+  { id = "RUSTSEC-2026-0192", reason = "ttf-parser (unmaintained) via typst-library, fontdb, rustybuzz and krilla: Typst's font reader" },
+  { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml (unmaintained) via typst-library and hayagriva -> serde_yaml, behind Typst's yaml() and YAML bibliographies, which office2pdf never emits" },
+  { id = "RUSTSEC-2024-0320", reason = "yaml-rust (unmaintained) via typst-library -> two-face / syntect, which reads syntax definitions (the bundled ones), not the code it highlights" },
+  # Every pin-project-lite release before 0.2.19 was yanked on 2026-12-02 for a macro
+  # parsing fix (it accepted some invalid pin_project! inputs; taiki-e/pin-project-lite#100).
+  # 0.2.19 is still inside the 3-day cooldown. Added 2026-12-04; drop this once
+  # Dependabot brings 0.2.19 or later.
+  { crate = "pin-project-lite@0.2.17", reason = "yanked for a macro soundness fix that rejects invalid inputs; the dependents' code compiles as is, and 0.2.19 is still in the release cooldown" },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "Zlib",
+  "Unicode-3.0",
+  "MPL-2.0",
+  # mailparse and quoted_printable (office2pdf reads MHT parts with them).
+  "0BSD",
+]
+# sealoffice's own crates and the editor's ibis-ooxml (vendor/ibis-office), which
+# seal-crypto uses for Office file encryption: all AGPL-3.0-only, like sealoffice.
+exceptions = [
+  { allow = ["AGPL-3.0-only"], crate = "seal-crypto" },
+  { allow = ["AGPL-3.0-only"], crate = "seal-pdf" },
+  { allow = ["AGPL-3.0-only"], crate = "ibis-ooxml" },
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
