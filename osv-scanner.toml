@@ -1,0 +1,55 @@
+# osv-scanner (CI): the advisories deny.toml ignores, with the same reasons, plus
+# proc-macro-error2, which deny.toml leaves out through its target list.
+# Added 2026-12-04, to review by 2027-03-04. The office2pdf / Typst entries are reached only through seal-pdf,
+# the PDF export wasm module the page loads on the first export; drop each one once
+# office2pdf / Typst move off the crate.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0194"
+ignoreUntil = 2027-03-04T00:00:00Z
+reason = "quick-xml 0.38.4 via typst-library -> hayagriva -> citationberg, which parses CSL styles for Typst bibliographies: office2pdf never emits one and its Typst world serves no file but its own source and images, so only Typst's bundled CSL data reaches it, never user input. Added 2026-12-04."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0195"
+ignoreUntil = 2027-03-04T00:00:00Z
+reason = "quick-xml 0.38.4 NsReader via typst-library -> hayagriva -> citationberg; same path as RUSTSEC-2026-0194, Typst's bundled CSL data only. Added 2026-12-04."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2025-0141"
+ignoreUntil = 2027-03-04T00:00:00Z
+reason = "bincode 1 (unmaintained) via typst-library -> two-face / syntect, which decodes the syntax sets bundled in the binary, not document text. Added 2026-12-04."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+ignoreUntil = 2027-03-04T00:00:00Z
+reason = "chrono (unmaintained) via office2pdf -> office2pdf-umya-spreadsheet, for spreadsheet dates. Added 2026-12-04."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0436"
+ignoreUntil = 2027-03-04T00:00:00Z
+reason = "paste (unmaintained proc-macro, build time only) via typst-library -> hayagriva / biblatex, and image -> ravif -> rav1e. Added 2026-12-04."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0206"
+ignoreUntil = 2027-03-04T00:00:00Z
+reason = "rustybuzz (unmaintained) via typst-library, typst-layout and krilla: Typst's text shaper. Added 2026-12-04."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0192"
+ignoreUntil = 2027-03-04T00:00:00Z
+reason = "ttf-parser (unmaintained) via typst-library, fontdb, rustybuzz and krilla: Typst's font reader. Added 2026-12-04."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0449"
+ignoreUntil = 2027-03-04T00:00:00Z
+reason = "unsafe-libyaml (unmaintained) via typst-library and hayagriva -> serde_yaml, behind Typst's yaml() and YAML bibliographies, which office2pdf never emits. Added 2026-12-04."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0320"
+ignoreUntil = 2027-03-04T00:00:00Z
+reason = "yaml-rust (unmaintained) via typst-library -> two-face / syntect, which reads syntax definitions (the bundled ones), not the code it highlights. Added 2026-12-04."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0173"
+ignoreUntil = 2027-03-04T00:00:00Z
+reason = "proc-macro-error2 (unmaintained proc-macro) via hax-lib-macros -> hax-lib -> core-models -> libcrux-intrinsics -> libcrux-ml-kem -> pqbox, only under libcrux's cfg(hax) (its proof tooling), which no sealoffice build sets; osv-scanner reads Cargo.lock and cannot filter by cfg. Added 2026-12-04."
