@@ -27,22 +27,44 @@ export interface Transport {
 /** Joins `room` through Trystero's Nostr strategy; `password` also encrypts the signalling. */
 export async function joinTrystero(room: string, password: string): Promise<Transport> {
   // Loaded only on live.html: the main page never contains or runs network code paths.
-  const { joinRoom, selfId } = await import('trystero/nostr');
-  const joined = joinRoom({ appId: APP_ID, password, relayConfig: { urls: RELAYS, redundancy: RELAYS.length } }, room);
+  // The `trystero` package is the Nostr strategy.
+  const { joinRoom } = await import('trystero');
+  const joined = joinRoom({
+    appId: APP_ID,
+    password,
+    // A throwaway identity per session: nothing is persisted that would link a user across sessions.
+    identity: 'none',
+    relayConfig: { urls: RELAYS, redundancy: RELAYS.length },
+  }, room);
   const action = joined.makeAction<Uint8Array>('msg');
+  // Peers are told apart by tab (peerId), as the session's host and pen holder are.
+  const { peerId: selfId } = await joined.getSelf();
   return {
     selfId,
-    send: (data, target) => action.send(data, target === undefined ? undefined : { target }),
+    send: async (data, target) => {
+      try {
+        await action.send(data, target === undefined ? undefined : { target });
+      } catch (error) {
+        // A peer that just left cannot be reached: drop the message (the session
+        // learns of the departure through onPeerLeave), as broadcasts to nobody are.
+        if (target !== undefined && (error as { kind?: unknown } | null)?.kind === 'disconnected') {
+          console.warn(`live: peer ${target} is not connected; message dropped`);
+          return;
+        }
+        throw error;
+      }
+    },
     onMessage: (handler) => {
-      action.onMessage = (data, context) => {
+      action.onMessage((data, context) => {
         handler(data instanceof Uint8Array ? data : new Uint8Array(data), context.peerId);
-      };
+      });
     },
     onPeerJoin: (handler) => {
-      joined.onPeerJoin = handler;
+      // replay: peers that connected before this listener are reported too.
+      joined.onPeerJoin(({ peerId }) => handler(peerId), { replay: true });
     },
     onPeerLeave: (handler) => {
-      joined.onPeerLeave = handler;
+      joined.onPeerLeave(({ peerId }) => handler(peerId));
     },
     leave: () => joined.leave(),
   };
