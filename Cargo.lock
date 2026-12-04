@@ -2640,9 +2640,9 @@ dependencies = [
 
 [[package]]
 name = "office2pdf"
-version = "0.11.0"
+version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e348d10ea97ba259ae1d1890b70d96bbfcebe9fbea7fdb2cb966bbc5caec9dc9"
+checksum = "e6b030b788368809dd3bed86cf9f760d01e4531b26680e07911d45f88c8b7341"
 dependencies = [
  "comemo",
  "getrandom 0.2.17",
