@@ -13,7 +13,7 @@ crate-type = ["cdylib", "rlib"]
 # Every key, sealed box, AEAD ciphertext, passphrase key and hash goes through pqbox
 # (suite pqbox-max); 1.1 adds `password::derive_key`, 1.2 the cargo features: only the
 # pqbox-max suite and Argon2id are compiled.
-pqbox = { version = "1.2", default-features = false, features = ["suite-max", "password"] }
+pqbox = { version = "1.2.1", default-features = false, features = ["suite-max", "password"] }
 base64ct = { version = "1", features = ["alloc"] }
 getrandom = { version = "0.4", features = ["sys_rng"] }
 rand_core = "0.10"
