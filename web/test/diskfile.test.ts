@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { type DiskHandle, DiskLinks, type HandleStore } from '../src/diskfile';
+import { OLD_KEY_FILES } from '../src/settings';
 import { MemoryStore } from '../src/store';
 import { Vault } from '../src/vault';
 import { crypto } from './seal';
@@ -99,6 +100,23 @@ describe('protecting the library', () => {
     expect(await links.rewriteAll(vault)).toEqual([]);
     expect(() => old.decrypt(disk.content)).toThrow();
     expect(crypto.Identity.from_secret_key(recovery).decrypt(disk.content)).toEqual(bytes('A'));
+  });
+
+  test('a .pqb file no longer linked still needs the old recovery key after a passphrase change, and the dialogs say so', async () => {
+    const vault = new Vault(new MemoryStore(), crypto);
+    const old = crypto.Identity.from_secret_key(await vault.create('vault passphrase'));
+    const links = new DiskLinks(new MemoryHandles(), vault, crypto);
+    const doc = await vault.write('a.docx', bytes('A'));
+    const disk = new FakeHandle('a.docx.pqb');
+    await links.link(doc.id, disk, bytes('A'));
+    await links.unlink(doc.id);
+    const recovery = await vault.changePassphrase('vault passphrase', 'another passphrase');
+    expect(await links.rewriteAll(vault)).toEqual([]);
+    expect(() => crypto.Identity.from_secret_key(recovery).decrypt(disk.content)).toThrow();
+    expect(old.decrypt(disk.content)).toEqual(bytes('A'));
+    const source = await Bun.file(new URL('../src/settings.ts', import.meta.url)).text();
+    expect(OLD_KEY_FILES).toMatch(/Keep the old recovery key for the \.pqb files saved on disk before the change/);
+    expect(source.split('${OLD_KEY_FILES}')).toHaveLength(3); // the form, and the notice after the change
   });
 });
 

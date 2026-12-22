@@ -484,6 +484,7 @@ async function main(): Promise<number> {
     await dialog(page).getByLabel('Current passphrase', { exact: true }).fill(PASSPHRASE);
     await dialog(page).getByLabel('New passphrase', { exact: true }).fill(CHANGED_PASSPHRASE);
     await dialog(page).getByLabel('Repeat new passphrase', { exact: true }).fill(CHANGED_PASSPHRASE);
+    check.ok((await dialog(page).innerText()).includes('Keep the old recovery key for the .pqb files'), 'the dialog says that older .pqb files need the old recovery key');
     await dialog(page).getByRole('button', { name: 'Change', exact: true }).click();
     const changedKey = await storeRecoveryKey(page);
     check.ok(/^UFFCAgIC[A-Za-z0-9+/]+={0,2}$/.test(changedKey) && changedKey !== recoveryKey, 'changing the passphrase shows a new recovery key');

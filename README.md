@@ -142,7 +142,11 @@ have not been independently audited; see pqbox's
   again, a crash leaves the library whole under one passphrase or the other).
   You get a new recovery key, and a passkey has to be added again. Someone who
   has the old passphrase or recovery key cannot open what you write from then
-  on; they still open any copy of the library made before. Backups are files
+  on; they still open any copy of the library made before. Keep the old
+  recovery key for the `.pqb` files saved on disk before the change (copies of
+  linked files, files no longer linked): they still need it, the new one does
+  not open them. The change needs as much free space as the library takes; if
+  there is not enough, nothing is changed. Backups are files
   of their own: each still opens with the passphrase it was made with.
   Resetting a forgotten passphrase with the recovery key keeps the library key.
 - **Documents.** Each document and the library index are sealed to the

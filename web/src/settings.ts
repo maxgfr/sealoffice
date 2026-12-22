@@ -44,6 +44,11 @@ async function showNewKey(vault: Vault, links: DiskLinks | null, key: string, ti
     `They are still encrypted with the old library key, ${oldKey}. Open and save each document to rewrite its file.`);
 }
 
+/** Said before and after the change: the new key opens none of the files the old one was kept for. */
+export const OLD_KEY_FILES =
+  'Keep the old recovery key for the .pqb files saved on disk before the change (copies of linked files, files no longer ' +
+  'linked): they still need it, and the new one does not open them.';
+
 /** Changes the passphrase and the library key, then shows the new recovery key; true when done. */
 export async function changePassphraseDialog(vault: Vault, links: DiskLinks | null): Promise<boolean> {
   const hadPasskey = (await vault.passkey()) !== null;
@@ -53,7 +58,7 @@ export async function changePassphraseDialog(vault: Vault, links: DiskLinks | nu
     text: 'Every document is encrypted again with a new key, protected by the new passphrase. You get a new recovery key ' +
       `next${hadPasskey ? ', and the passkey is removed: add it again in Settings' : ''}. ` +
       'The old passphrase and recovery key still open old copies of this library, not what you write from now on. ' +
-      'Backups keep the passphrase each was made with.',
+      `${OLD_KEY_FILES} Backups keep the passphrase each was made with.`,
     fields: [
       { name: 'old', label: 'Current passphrase', type: 'password', autocomplete: 'current-password' },
       { name: 'new', label: 'New passphrase', type: 'password', autocomplete: 'new-password' },
@@ -124,7 +129,7 @@ export function settingsDialog(vault: Vault, actions: DocActions, host: Settings
           button('Change passphrase…', () => run(async () => {
             if (!(await changePassphraseDialog(vault, actions.diskLinks))) return;
             await renderProtection();
-            await alert('Passphrase changed', 'Use the new passphrase and the new recovery key from now on.');
+            await alert('Passphrase changed', `Use the new passphrase and the new recovery key from now on. ${OLD_KEY_FILES}`);
           })),
           button('Show recovery key…', () => run(() => showRecoveryKeyDialog(vault))),
           passkeyButton,
