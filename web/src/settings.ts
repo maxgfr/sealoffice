@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The Settings dialog: how the library is protected (passphrase, recovery key,
 // passkey, auto-lock), backup and restore, storage, and deleting everything.
+import type { DiskLinks } from './diskfile';
 import type { DocActions } from './docactions';
 import {
   autoLockDialog, changePassphraseDialog, MIN_PASSPHRASE, persistStorage, recoveryKeyDialog, showRecoveryKeyDialog, wipeDialog,
@@ -10,7 +11,7 @@ import { alert, button, confirm, errorMessage, form, formatSize, h, modal } from
 import type { Vault } from './vault';
 
 /** Protects the library with a new passphrase, then shows its recovery key; true when protected. */
-export async function protectDialog(vault: Vault): Promise<boolean> {
+export async function protectDialog(vault: Vault, links: DiskLinks | null): Promise<boolean> {
   let key = '';
   const values = await form({
     title: 'Protect with a passphrase',
@@ -29,7 +30,13 @@ export async function protectDialog(vault: Vault): Promise<boolean> {
     },
   });
   if (!values) return false;
+  const stale = (await links?.rewriteAll(vault)) ?? [];
   await recoveryKeyDialog(key);
+  if (stale.length > 0) {
+    await alert('Some linked files are not protected yet',
+      `The files on disk linked to these documents could not be rewritten: ${stale.join(', ')}. ` +
+      'They are still encrypted with the old library key, which was stored in the clear. Open and save each document to rewrite its file.');
+  }
   return true;
 }
 
@@ -39,7 +46,7 @@ async function unprotectDialog(vault: Vault): Promise<boolean> {
     title: 'Remove protection',
     text: 'The library key is then stored without a passphrase: anyone using this browser profile, ' +
       `or any page served from ${location.host}, can open these documents. ` +
-      'The passkey and the recovery key stop working. Documents locked with their own passphrase stay locked.',
+      'The passkey is removed; the recovery key keeps opening them. Documents locked with their own passphrase stay locked.',
     fields: [{ name: 'passphrase', label: 'Passphrase', type: 'password', autocomplete: 'current-password' }],
     acknowledge: 'I understand that the documents will no longer be protected',
     submit: 'Remove protection',
@@ -70,7 +77,7 @@ export function settingsDialog(vault: Vault, actions: DocActions, host: Settings
           h('p', {}, h('strong', {}, 'Not protected'),
             `: anyone using this browser profile, or any page served from ${location.host}, can open these documents.`),
           h('div', { class: 'settings-actions' }, button('Protect with a passphrase…', () => run(async () => {
-            if (!(await protectDialog(vault))) return;
+            if (!(await protectDialog(vault, actions.diskLinks))) return;
             host.changed();
             await renderProtection();
           }), 'primary')),

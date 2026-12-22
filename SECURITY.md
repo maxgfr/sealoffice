@@ -41,8 +41,8 @@ deployment pipeline.
   3 passes, fixed by the file format version) into pqbox's AEAD. A copy of
   the storage, a backup, an export, a share link or recorded live-session
   traffic must stay unreadable to an adversary who later has a quantum
-  computer, as long as ML-KEM-1024 or P-384 holds and the passphrase is not
-  guessed.
+  computer, as long as ML-KEM-1024 holds (P-384 only guards against a flaw in
+  ML-KEM before such a computer exists) and the passphrase is not guessed.
 - **Not covered by pqbox, by design.** Password-protected Office files use
   Office Agile encryption (imposed by the format). Live sessions rely on
   Trystero (Nostr, secp256k1) and WebRTC (DTLS) for transport; their messages

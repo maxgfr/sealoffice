@@ -63,6 +63,31 @@ class MemoryHandles implements HandleStore {
   }
 }
 
+describe('protecting the library', () => {
+  test('linked files no longer open with the key that was in the clear', async () => {
+    const store = new MemoryStore();
+    const vault = new Vault(store, crypto);
+    await vault.createUnprotected();
+    const links = new DiskLinks(new MemoryHandles(), vault, crypto);
+    const linked = await vault.write('a.docx', bytes('A'));
+    const blocked = await vault.write('b.docx', bytes('B'));
+    const disk = new FakeHandle('a.docx.pqb');
+    const refused = new FakeHandle('b.docx.pqb');
+    await links.link(linked.id, disk, bytes('A'));
+    await links.link(blocked.id, refused, bytes('B'));
+    const clear = crypto.Identity.from_secret_key(new TextDecoder().decode((await store.get('identity.key'))!));
+    expect(clear.decrypt(disk.content)).toEqual(bytes('A'));
+
+    const recovery = await vault.protect('vault passphrase');
+    refused.permission = 'prompt';
+    refused.grantOnRequest = false;
+    expect(await links.rewriteAll(vault)).toEqual(['b.docx']);
+    expect(() => clear.decrypt(disk.content)).toThrow();
+    // The new recovery key opens the file, as the README says.
+    expect(crypto.Identity.from_secret_key(recovery).decrypt(disk.content)).toEqual(bytes('A'));
+  });
+});
+
 async function setup(): Promise<{ vault: Vault; handles: MemoryHandles; links: DiskLinks }> {
   const vault = new Vault(new MemoryStore(), crypto);
   await vault.create('vault passphrase');

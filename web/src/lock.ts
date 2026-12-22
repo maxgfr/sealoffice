@@ -360,6 +360,8 @@ export function startAutoLock(vault: Vault): () => void {
 export async function changePassphraseDialog(vault: Vault): Promise<boolean> {
   const values = await form({
     title: 'Change passphrase',
+    text: 'The library key stays the same: the recovery key and the passkey keep working, and an old copy of this ' +
+      'library still opens with the old passphrase.',
     fields: [
       { name: 'old', label: 'Current passphrase', type: 'password', autocomplete: 'current-password' },
       { name: 'new', label: 'New passphrase', type: 'password', autocomplete: 'new-password' },

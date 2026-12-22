@@ -800,7 +800,11 @@ export class Vault {
   private async loadIndex(identity: SealIdentity): Promise<DocEntry[]> {
     this.migrated = false;
     const blob = await this.store.get(INDEX_KEY);
-    if (!blob) return [];
+    if (!blob) {
+      // Documents without an index: opening would sweep them all as orphans.
+      if ((await this.store.list()).some(isSweepable)) throw new Error('the vault index is missing');
+      return [];
+    }
     const json = new TextDecoder().decode(identity.decrypt(blob));
     const { version, docs } = parseIndex(json);
     this.migrated = version < INDEX_VERSION;

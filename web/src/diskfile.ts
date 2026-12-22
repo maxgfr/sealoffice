@@ -4,6 +4,7 @@
 // a pqbox sealed box to the vault key, so `pqbox open --key
 // sealoffice-recovery-key.txt` opens it; a locked document's file is sealed to
 // that document's own key. File handles are kept in IndexedDB; they are not secret.
+import type { Vault } from './vault';
 
 /** The part of a FileSystemFileHandle a link uses. */
 export interface DiskHandle {
@@ -83,6 +84,26 @@ export class DiskLinks {
     const writable = await handle.createWritable();
     await writable.write(new Uint8Array(ct));
     await writable.close();
+  }
+
+  /**
+   * Rewrites the linked files of the library's documents for a new library key:
+   * the old one was kept in the clear, so a file sealed to it is not protected.
+   * Locked documents have their own key and are left as they are. Resolves to
+   * the names of the documents whose file could not be rewritten.
+   */
+  async rewriteAll(vault: Pick<Vault, 'list' | 'read'>): Promise<string[]> {
+    const failed: string[] = [];
+    for (const entry of vault.list()) {
+      if (entry.lock || !this.isLinked(entry.id)) continue;
+      try {
+        await this.write(entry.id, await vault.read(entry.id));
+      } catch (error) {
+        console.error(`could not rewrite the linked file of ${entry.id}:`, error);
+        failed.push(entry.name);
+      }
+    }
+    return failed;
   }
 
   /** The encrypted bytes of a disk file. */

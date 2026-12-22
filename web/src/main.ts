@@ -259,7 +259,7 @@ async function boot(root: HTMLElement): Promise<void> {
     about: showAbout,
     lockLibrary: () => lockNow(vault),
     protect: async () => {
-      if (await protectDialog(vault)) changed();
+      if (await protectDialog(vault, actions.diskLinks)) changed();
     },
   });
   const appbar = new AppBar(vault, actions, {

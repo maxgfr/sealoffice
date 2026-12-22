@@ -135,7 +135,12 @@ have not been independently audited; see pqbox's
   document and version again for it. The key that was in the clear then
   opens nothing. The switch is committed in an order that survives a crash or
   a closed tab: the library comes back either as it was or fully protected.
-  The passphrase is never stored.
+  Files linked on disk are written again for it too, and you are told about any
+  that could not be. The passphrase is never stored.
+- **Changing the passphrase** wraps the same library key again. It does not
+  help against someone who already has a copy of the library and the old
+  passphrase, or the recovery key: they keep the key, and it opens later
+  copies as well. For a new key, turn protection off and on again.
 - **Documents.** Each document and the library index are sealed to the
   library key. Every blob in OPFS is a pqbox sealed box (it starts with
   `PQB`), except the wrapped key, a passphrase file. Sealed boxes are

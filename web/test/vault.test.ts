@@ -54,6 +54,17 @@ describe('vault', () => {
     expect(other.list()).toEqual([]);
   });
 
+  test('a missing index is an error, and the documents are not swept', async () => {
+    const { store, vault } = await fresh();
+    await vault.write('a.docx', bytes('kept'));
+    vault.lock();
+    await store.delete('index.pqb');
+    const docs = (await store.list()).filter((k) => k.startsWith('docs/'));
+    expect(docs).toHaveLength(1);
+    await expect(new Vault(store, crypto).unlock(PASS)).rejects.toThrow('index is missing');
+    expect(await store.list()).toEqual(expect.arrayContaining(docs));
+  });
+
   test('write, read, list, rename, remove', async () => {
     const { store, vault } = await fresh();
     const a = await vault.write('a.docx', bytes('first'));
