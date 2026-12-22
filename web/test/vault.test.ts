@@ -112,6 +112,142 @@ describe('vault', () => {
     expect(text(await reopened.read(a.id))).toBe('still here');
   });
 
+  test('changing the passphrase draws a new library key: the old one opens nothing written since', async () => {
+    const { store, vault } = await fresh();
+    const a = await vault.write('a.docx', bytes('v1'));
+    await vault.write('a.docx', bytes('v2'), a.id);
+    const locked = await vault.write('b.docx', bytes('own key'));
+    await vault.lockDoc(locked.id, 'document passphrase');
+    const oldRecovery = await vault.recoveryKey(PASS);
+    // A copy of the library taken before (a disk backup, another profile).
+    const copy = new MemoryStore();
+    for (const [key, blob] of store.blobs) copy.blobs.set(key, blob.slice());
+
+    const recovery = await vault.changePassphrase(PASS, 'new passphrase 2');
+    expect(parseRecoveryKey(recovery)).toBe(recovery);
+    expect(recovery).not.toBe(oldRecovery);
+    expect(await vault.recoveryKey('new passphrase 2')).toBe(recovery);
+    await vault.write('later.docx', bytes('later'));
+    expect([...store.blobs.keys()].filter((k) => k.endsWith('.next'))).toEqual([]);
+    const old = crypto.Identity.from_secret_key(oldRecovery);
+    for (const [key, blob] of store.blobs) {
+      if (key.startsWith('docs/') || key === 'index.pqb') expect(() => old.decrypt(blob)).toThrow();
+    }
+    old.free();
+    expect(text(await vault.readVersion(a.id, 0))).toBe('v1');
+    await vault.openDoc(locked.id, 'document passphrase');
+    expect(text(await vault.read(locked.id))).toBe('own key');
+    vault.lock();
+    await expect(vault.resetWithRecoveryKey(oldRecovery, 'x'.repeat(12))).rejects.toThrow('does not open this vault');
+
+    const before = new Vault(copy, crypto);
+    await before.unlock(PASS);
+    expect(text(await before.read(a.id))).toBe('v2');
+    before.lock();
+    await before.resetWithRecoveryKey(oldRecovery, 'another passphrase');
+    expect(text(await before.read(a.id))).toBe('v2');
+  });
+
+  test('a crash at any step of a passphrase change, or of finishing it, leaves one whole library', async () => {
+    const NEXT = 'new passphrase 2';
+    class CrashingStore extends MemoryStore {
+      ops = 0;
+      crashAt = Infinity;
+
+      private step(): void {
+        if (++this.ops >= this.crashAt) throw new Error('crash');
+      }
+
+      override async put(key: string, value: Uint8Array): Promise<void> {
+        this.step();
+        await super.put(key, value);
+      }
+
+      override async delete(key: string): Promise<void> {
+        this.step();
+        await super.delete(key);
+      }
+    }
+    const store = new CrashingStore();
+    const vault = new Vault(store, crypto);
+    await vault.create(PASS);
+    const a = await vault.write('a.docx', bytes('a1'));
+    await vault.write('a.docx', bytes('a2'), a.id);
+    const b = await vault.write('b.xlsx', bytes('b1'));
+    const locked = await vault.write('c.docx', bytes('c1'));
+    await vault.lockDoc(locked.id, 'document passphrase');
+    const prf = new Uint8Array(32).fill(7);
+    await vault.addPasskey(prf, { credentialId: 'id', salt: 'salt' });
+    vault.lock();
+    const copy = (from: Map<string, Uint8Array>, crashAt = Infinity): CrashingStore => {
+      const s = new CrashingStore();
+      for (const [key, blob] of from) s.blobs.set(key, blob.slice());
+      s.crashAt = crashAt;
+      return s;
+    };
+    /** The library as built above, unlocked, about to crash at operation `crashAt`. */
+    const build = async (crashAt: number): Promise<{ store: CrashingStore; vault: Vault }> => {
+      const s = copy(store.blobs);
+      const v = new Vault(s, crypto);
+      await v.unlock(PASS);
+      s.ops = 0;
+      s.crashAt = crashAt;
+      return { store: s, vault: v };
+    };
+    const probe = await build(Infinity);
+    await probe.vault.changePassphrase(PASS, NEXT);
+    const total = probe.store.ops;
+    // 3 blobs, index and identity (next), then promoting them and cleaning up, then 3 old blobs swept.
+    expect(total).toBeGreaterThanOrEqual(12);
+
+    const check = async (s: CrashingStore, where: string): Promise<'old' | 'new'> => {
+      const reopened = new Vault(s, crypto);
+      expect(await reopened.state()).toBe('protected');
+      const opens = async (passphrase: string): Promise<boolean> => reopened.unlock(passphrase).then(() => true, () => false);
+      const isNew = await opens(NEXT);
+      if (!isNew) expect(`${where}: ${await opens(PASS)}`).toBe(`${where}: true`);
+      expect(text(await reopened.read(a.id))).toBe('a2');
+      expect(text(await reopened.readVersion(a.id, 0))).toBe('a1');
+      expect(text(await reopened.read(b.id))).toBe('b1');
+      await reopened.openDoc(locked.id, 'document passphrase');
+      expect(text(await reopened.read(locked.id))).toBe('c1');
+      expect([...s.blobs.keys()].filter((k) => k.endsWith('.next'))).toEqual([]);
+      // Two blobs of a, one of b, one of c: nothing left over.
+      expect([...s.blobs.keys()].filter((k) => k.startsWith('docs/'))).toHaveLength(4);
+      // The passkey opens the old library, or is gone with it: never a copy of a key that opens nothing.
+      if (isNew) expect(await reopened.passkey()).toBeNull();
+      else {
+        reopened.lock();
+        await reopened.unlockWithPrf(prf);
+      }
+      return isNew ? 'new' : 'old';
+    };
+
+    const contents = (s: CrashingStore): string[] => [...s.blobs].map(([key, blob]) => `${key} ${crypto.sha256_hex(blob)}`).sort();
+
+    const outcomes: string[] = [];
+    for (let n = 1; n <= total; n++) {
+      const { store: s, vault: v } = await build(n);
+      await v.changePassphrase(PASS, NEXT).catch(() => undefined); // a failed sweep is not an error
+      const crashed = s.blobs;
+      const resumed = copy(crashed);
+      await new Vault(resumed, crypto).state();
+      // The next start can crash too, at any of its steps: the one after ends the same.
+      for (let m = 1, done = false; !done; m++) {
+        const again = copy(crashed, m);
+        done = await new Vault(again, crypto).state().then(() => true, () => false);
+        again.crashAt = Infinity;
+        await new Vault(again, crypto).state();
+        expect(contents(again)).toEqual(contents(resumed));
+      }
+      outcomes.push(await check(resumed, `step ${n}`));
+    }
+    // One switch, never back.
+    const at = outcomes.indexOf('new');
+    expect(at).toBe(5);
+    expect(outcomes.slice(at).every((o) => o === 'new')).toBe(true);
+  });
+
   test('a flipped byte is detected before decryption', async () => {
     const { store, vault } = await fresh();
     const a = await vault.write('a.docx', bytes('x'.repeat(500)));

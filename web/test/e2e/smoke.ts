@@ -18,6 +18,7 @@ import {
 } from './lib';
 
 const PASSPHRASE = 'correct horse battery staple';
+const CHANGED_PASSPHRASE = 'changed horse battery staple';
 const NEW_PASSPHRASE = 'recovered horse battery staple';
 const BACKUP_PASSPHRASE = 'backup horse battery staple';
 const EXPORT_PASSPHRASE = 'export horse battery staple';
@@ -477,10 +478,29 @@ async function main(): Promise<number> {
       check.ok(true, 'the library unlocks with the passkey');
     }
 
+    // Change the passphrase: a new library key, so a new recovery key, and the passkey goes.
+    await openSettings(page);
+    await dialog(page).getByRole('button', { name: 'Change passphrase…' }).click();
+    await dialog(page).getByLabel('Current passphrase', { exact: true }).fill(PASSPHRASE);
+    await dialog(page).getByLabel('New passphrase', { exact: true }).fill(CHANGED_PASSPHRASE);
+    await dialog(page).getByLabel('Repeat new passphrase', { exact: true }).fill(CHANGED_PASSPHRASE);
+    await dialog(page).getByRole('button', { name: 'Change', exact: true }).click();
+    const changedKey = await storeRecoveryKey(page);
+    check.ok(/^UFFCAgIC[A-Za-z0-9+/]+={0,2}$/.test(changedKey) && changedKey !== recoveryKey, 'changing the passphrase shows a new recovery key');
+    await dialog(page).getByRole('heading', { name: 'Passphrase changed' }).waitFor({ timeout: 60_000 });
+    await dialog(page).getByRole('button', { name: 'OK' }).click();
+    if (passkeyOffered) check.ok(await dialog(page).getByRole('button', { name: 'Add passkey…' }).isVisible(), 'the passkey is removed and can be added again');
+    await closeSettings(page);
+    await page.locator('.home-footer').getByRole('button', { name: 'Lock now' }).click();
+    await page.getByRole('button', { name: 'Unlock', exact: true }).waitFor({ timeout: 30_000 });
+    check.ok((await page.getByRole('button', { name: 'Unlock with a passkey' }).count()) === 0, 'the lock screen no longer offers the passkey');
+    await unlock(page, CHANGED_PASSPHRASE);
+    check.ok((await page.locator('.doc-card').count()) === 3, 'the documents open with the new passphrase');
+
     // Forgotten passphrase: the recovery key resets it.
     await page.reload();
     await page.getByRole('button', { name: 'Forgot passphrase? Use the recovery key' }).click();
-    await dialog(page).getByLabel('Recovery key', { exact: true }).fill(recoveryKey);
+    await dialog(page).getByLabel('Recovery key', { exact: true }).fill(changedKey);
     await dialog(page).getByLabel('New passphrase', { exact: true }).fill(NEW_PASSPHRASE);
     await dialog(page).getByLabel('Repeat new passphrase', { exact: true }).fill(NEW_PASSPHRASE);
     await dialog(page).getByRole('button', { name: 'Reset passphrase' }).click();

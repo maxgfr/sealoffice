@@ -357,27 +357,6 @@ export function startAutoLock(vault: Vault): () => void {
   };
 }
 
-export async function changePassphraseDialog(vault: Vault): Promise<boolean> {
-  const values = await form({
-    title: 'Change passphrase',
-    text: 'The library key stays the same: the recovery key and the passkey keep working, and an old copy of this ' +
-      'library still opens with the old passphrase.',
-    fields: [
-      { name: 'old', label: 'Current passphrase', type: 'password', autocomplete: 'current-password' },
-      { name: 'new', label: 'New passphrase', type: 'password', autocomplete: 'new-password' },
-      { name: 'repeat', label: 'Repeat new passphrase', type: 'password', autocomplete: 'new-password' },
-    ],
-    submit: 'Change',
-    validate: async (v) => {
-      if ((v.new ?? '').length < MIN_PASSPHRASE) return `Use at least ${MIN_PASSPHRASE} characters.`;
-      if (v.new !== v.repeat) return 'The new passphrases do not match.';
-      await vault.changePassphrase(v.old ?? '', v.new ?? '');
-      return null;
-    },
-  });
-  return values !== null;
-}
-
 /**
  * "Lost both?": without the passphrase or the recovery key nothing can be
  * decrypted, so the only way out is to erase the library and start an empty

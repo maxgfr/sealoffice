@@ -137,10 +137,14 @@ have not been independently audited; see pqbox's
   a closed tab: the library comes back either as it was or fully protected.
   Files linked on disk are written again for it too, and you are told about any
   that could not be. The passphrase is never stored.
-- **Changing the passphrase** wraps the same library key again. It does not
-  help against someone who already has a copy of the library and the old
-  passphrase, or the recovery key: they keep the key, and it opens later
-  copies as well. For a new key, turn protection off and on again.
+- **Changing the passphrase** also generates a new library key, the same way as
+  protecting (every document and version encrypted again, linked files written
+  again, a crash leaves the library whole under one passphrase or the other).
+  You get a new recovery key, and a passkey has to be added again. Someone who
+  has the old passphrase or recovery key cannot open what you write from then
+  on; they still open any copy of the library made before. Backups are files
+  of their own: each still opens with the passphrase it was made with.
+  Resetting a forgotten passphrase with the recovery key keeps the library key.
 - **Documents.** Each document and the library index are sealed to the
   library key. Every blob in OPFS is a pqbox sealed box (it starts with
   `PQB`), except the wrapped key, a passphrase file. Sealed boxes are
@@ -156,7 +160,8 @@ have not been independently audited; see pqbox's
 - **Recovery key.** The recovery key file is the library's pqbox secret key
   in plain text (standard base64, starting with `UFFCAgIC`), which the
   `pqbox` command-line tool reads as it is. Whoever holds it can read every document (except locked ones)
-  and every backup, without the passphrase. Keep it offline. Without the
+  without the passphrase; backups open with their own passphrase, not with
+  it. Keep it offline. Without the
   passphrase and the recovery key, the only way out is to delete everything
   from the lock screen.
 - **Passkey.** A passkey unlock wraps the library key with a key derived

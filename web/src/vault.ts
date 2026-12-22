@@ -13,8 +13,9 @@
 //                      becomes a version, and the oldest past MAX_VERSIONS is dropped;
 //                      a locked document's blobs are sealed to its own key,
 //                      which the index keeps wrapped by the document passphrase
-//   index.pqb.next, identity.pqb.next  a `protect` being committed; the
-//                      identity is written last, so its presence means commit
+//   index.pqb.next, identity.pqb.next  a new library key being committed
+//                      (`protect`, `changePassphrase`); the identity is
+//                      written last, so its presence means commit
 import type { SealCrypto, SealIdentity } from './crypto';
 import type { BlobStore } from './store';
 
@@ -120,7 +121,7 @@ export class Vault {
     return (await this.store.get(IDENTITY_KEY)) !== null || (await this.store.get(PLAIN_IDENTITY_KEY)) !== null;
   }
 
-  /** The library's state, after finishing a `protect` a crash interrupted. */
+  /** The library's state, after finishing a change of key a crash interrupted. */
   state(): Promise<LibraryState> {
     return this.serial(async () => {
       await this.resumeCommit();
@@ -161,42 +162,53 @@ export class Vault {
   }
 
   /**
-   * Protects an unprotected library with `passphrase`. A new key replaces the
-   * one that was in the clear: every document and version not under a
-   * document lock is encrypted again for it, then the new key and index are
-   * committed so that a crash leaves either library whole. Resolves to the
-   * new key's recovery form (see `recoveryKeyFile`).
+   * Protects an unprotected library with `passphrase`: a new key replaces the
+   * one that was in the clear (see `rekey`). Resolves to the new key's
+   * recovery form (see `recoveryKeyFile`).
    */
   protect(passphrase: string): Promise<string> {
     return this.serial(async () => {
       const old = this.requireIdentity();
       if (this.protectedLibrary) throw new Error('the library is already protected');
       if (passphrase.length === 0) throw new Error('empty passphrase');
-      const next = this.seal.Identity.generate();
-      const entries: DocEntry[] = [];
-      // Once the new identity is written the commit is decided: a later failure closes the vault.
-      let decided = false;
-      try {
-        for (const entry of this.entries) {
-          entries.push(entry.lock ? copyEntry(entry) : await this.reencrypt(entry, old, next));
-        }
-        const json = JSON.stringify({ version: INDEX_VERSION, docs: entries });
-        await this.store.put(NEXT_INDEX_KEY, next.encrypt(new TextEncoder().encode(json)));
-        await this.store.put(NEXT_IDENTITY_KEY, next.wrap(passphrase));
-        decided = true;
-        await this.resumeCommit();
-      } catch (error) {
-        next.free();
-        // The old key must not write again: reopening finishes the commit.
-        if (decided) this.lock();
-        throw error;
-      }
-      this.replaceIdentity(next);
-      this.protectedLibrary = true;
-      this.entries = entries;
-      await this.sweepOrphans();
-      return secretKey(next);
+      return this.rekey(old, passphrase);
     });
+  }
+
+  /**
+   * Replaces the library key `old` with a new one wrapped by `passphrase`:
+   * every document and version not under a document lock is encrypted again
+   * for it, then the new key and index are committed (`resumeCommit`), so that
+   * a crash at any step leaves one whole library: the old one, or the new one.
+   * Resolves to the new key's recovery form.
+   */
+  private async rekey(old: SealIdentity, passphrase: string): Promise<string> {
+    const next = this.seal.Identity.generate();
+    const entries: DocEntry[] = [];
+    // Once the new identity is written the commit is decided: a later failure closes the vault.
+    let decided = false;
+    try {
+      for (const entry of this.entries) {
+        entries.push(entry.lock ? copyEntry(entry) : await this.reencrypt(entry, old, next));
+      }
+      const json = JSON.stringify({ version: INDEX_VERSION, docs: entries });
+      await this.store.put(NEXT_INDEX_KEY, next.encrypt(new TextEncoder().encode(json)));
+      await this.store.put(NEXT_IDENTITY_KEY, next.wrap(passphrase));
+      decided = true;
+      await this.resumeCommit();
+    } catch (error) {
+      next.free();
+      if (!decided) throw error;
+      // The old key must not write again: reopening finishes the commit.
+      this.lock();
+      const cause = error instanceof Error ? error.message : String(error);
+      throw new Error(`the new passphrase is set, but finishing failed (${cause}); reload the page and open the library with it`, { cause: error });
+    }
+    this.replaceIdentity(next);
+    this.protectedLibrary = true;
+    this.entries = entries;
+    await this.sweepOrphans();
+    return secretKey(next);
   }
 
   /** Stores the library key in the clear again, after checking `passphrase`; removes the passkey. */
@@ -216,14 +228,19 @@ export class Vault {
 
   /** Deletes the passkey and the wrapped key; identity.pqb last, as the passkey needs it. */
   private async dropProtection(): Promise<void> {
-    await this.store.delete(PASSKEY_INFO_KEY);
-    await this.store.delete(PASSKEY_IDENTITY_KEY);
+    await this.dropPasskey();
     await this.store.delete(IDENTITY_KEY);
   }
 
+  private async dropPasskey(): Promise<void> {
+    await this.store.delete(PASSKEY_INFO_KEY);
+    await this.store.delete(PASSKEY_IDENTITY_KEY);
+  }
+
   /**
-   * Finishes a `protect` whose new identity reached the store, or drops one
-   * that did not get that far; then finishes an interrupted `unprotect`
+   * Finishes a new library key whose identity reached the store, or drops one
+   * that did not get that far (the passkey's copy is of the old key: it goes
+   * with it); then finishes an interrupted `unprotect`
    * (identity.key beside identity.pqb with no commit pending). Every step can
    * be repeated.
    */
@@ -234,6 +251,7 @@ export class Vault {
       await this.store.put(IDENTITY_KEY, nextIdentity);
       await this.store.put(INDEX_KEY, nextIndex);
       await this.store.delete(PLAIN_IDENTITY_KEY);
+      await this.dropPasskey();
       await this.store.delete(NEXT_INDEX_KEY);
       await this.store.delete(NEXT_IDENTITY_KEY);
     } else if (nextIndex) {
@@ -313,8 +331,7 @@ export class Vault {
   removePasskey(): Promise<void> {
     return this.serial(async () => {
       this.requireIdentity();
-      await this.store.delete(PASSKEY_INFO_KEY);
-      await this.store.delete(PASSKEY_IDENTITY_KEY);
+      await this.dropPasskey();
     });
   }
 
@@ -342,14 +359,20 @@ export class Vault {
     await this.sweepOrphans();
   }
 
-  changePassphrase(oldPassphrase: string, newPassphrase: string): Promise<void> {
+  /**
+   * Replaces the passphrase and, with it, the library key (see `rekey`): the
+   * old passphrase, recovery key and passkey open nothing written from now on.
+   * Resolves to the new key's recovery form. The passkey is removed.
+   */
+  changePassphrase(oldPassphrase: string, newPassphrase: string): Promise<string> {
     return this.serial(async () => {
       const identity = this.requireIdentity();
+      if (!this.protectedLibrary) throw new Error('the library is not protected');
       if (newPassphrase.length === 0) throw new Error('empty passphrase');
       const wrapped = await this.store.get(IDENTITY_KEY);
       if (!wrapped) throw new Error('no vault here');
       this.seal.Identity.unlock(wrapped, oldPassphrase).free();
-      await this.store.put(IDENTITY_KEY, identity.wrap(newPassphrase));
+      return this.rekey(identity, newPassphrase);
     });
   }
 
@@ -369,11 +392,13 @@ export class Vault {
 
   /**
    * Opens the vault with its recovery key (or the text of the key file) and
-   * protects the key with `newPassphrase`. The key must decrypt the index.
+   * protects the key with `newPassphrase`. The key must decrypt the index. It
+   * stays the library key: the recovery key just used keeps working.
    */
   resetWithRecoveryKey(key: string, newPassphrase: string): Promise<void> {
     return this.serial(async () => {
       if (newPassphrase.length === 0) throw new Error('empty passphrase');
+      await this.resumeCommit();
       if (!(await this.exists())) throw new Error('no vault here');
       const secret = parseRecoveryKey(key);
       if (!secret) throw new Error(`this is not a recovery key (it starts with ${RECOVERY_KEY_PREFIX})`);

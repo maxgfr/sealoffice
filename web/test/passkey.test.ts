@@ -54,18 +54,28 @@ describe('passkey', () => {
     await expect(new Vault(store, crypto).unlockWithPrf(fakePrf(1))).rejects.toThrow('this passkey does not open this library');
   });
 
-  test('changing or resetting the passphrase keeps the passkey working', async () => {
+  test('resetting the passphrase with the recovery key keeps the passkey working', async () => {
     const { store, id } = await withPasskey();
     const vault = new Vault(store, crypto);
-    await vault.unlock(PASS);
-    await vault.changePassphrase(PASS, 'second passphrase');
-    const key = await vault.recoveryKey('second passphrase');
-    vault.lock();
+    const key = await vault.recoveryKey(PASS);
     await vault.resetWithRecoveryKey(key, 'third passphrase');
     vault.lock();
     await vault.unlockWithPrf(fakePrf(1));
     expect(text(await vault.read(id))).toBe('via passkey');
-  }, 30_000); // six Argon2id runs
+  });
+
+  test('changing the passphrase removes the passkey, whose copy is of the old key; it can be added again', async () => {
+    const { store, id } = await withPasskey();
+    const vault = new Vault(store, crypto);
+    await vault.unlock(PASS);
+    await vault.changePassphrase(PASS, 'second passphrase');
+    expect(await vault.passkey()).toBeNull();
+    expect(store.blobs.has('identity.passkey.pqb')).toBe(false);
+    await vault.addPasskey(fakePrf(1), INFO);
+    vault.lock();
+    await vault.unlockWithPrf(fakePrf(1));
+    expect(text(await vault.read(id))).toBe('via passkey');
+  });
 
   test('removePasskey deletes both files', async () => {
     const { store } = await withPasskey();

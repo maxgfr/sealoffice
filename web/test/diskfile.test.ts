@@ -86,6 +86,20 @@ describe('protecting the library', () => {
     // The new recovery key opens the file, as the README says.
     expect(crypto.Identity.from_secret_key(recovery).decrypt(disk.content)).toEqual(bytes('A'));
   });
+
+  test('after a passphrase change, linked files no longer open with the old recovery key', async () => {
+    const vault = new Vault(new MemoryStore(), crypto);
+    const old = crypto.Identity.from_secret_key(await vault.create('vault passphrase'));
+    const links = new DiskLinks(new MemoryHandles(), vault, crypto);
+    const linked = await vault.write('a.docx', bytes('A'));
+    const disk = new FakeHandle('a.docx.pqb');
+    await links.link(linked.id, disk, bytes('A'));
+    expect(old.decrypt(disk.content)).toEqual(bytes('A'));
+    const recovery = await vault.changePassphrase('vault passphrase', 'another passphrase');
+    expect(await links.rewriteAll(vault)).toEqual([]);
+    expect(() => old.decrypt(disk.content)).toThrow();
+    expect(crypto.Identity.from_secret_key(recovery).decrypt(disk.content)).toEqual(bytes('A'));
+  });
 });
 
 async function setup(): Promise<{ vault: Vault; handles: MemoryHandles; links: DiskLinks }> {

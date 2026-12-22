@@ -57,6 +57,15 @@ describe('backup', () => {
     expect(a.versions).toEqual([]);
   }, 30_000);
 
+  test('a backup made before a passphrase change still opens with its own passphrase', async () => {
+    const vault = await vaultWith();
+    const { bytes: backup } = await createBackup(vault, 'vault passphrase', crypto);
+    await vault.changePassphrase('vault passphrase', 'another passphrase');
+    expect(() => openBackup(backup, 'another passphrase', crypto)).toThrow('wrong passphrase');
+    await restoreBackup(vault, openBackup(backup, 'vault passphrase', crypto));
+    expect(vault.list()).toHaveLength(4);
+  }, 30_000);
+
   test('merging renames clashing documents', async () => {
     const vault = await vaultWith();
     const docs = openBackup((await createBackup(vault, 'pw', crypto)).bytes, 'pw', crypto);

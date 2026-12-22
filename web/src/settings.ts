@@ -4,7 +4,7 @@
 import type { DiskLinks } from './diskfile';
 import type { DocActions } from './docactions';
 import {
-  autoLockDialog, changePassphraseDialog, MIN_PASSPHRASE, persistStorage, recoveryKeyDialog, showRecoveryKeyDialog, wipeDialog,
+  autoLockDialog, MIN_PASSPHRASE, persistStorage, recoveryKeyDialog, showRecoveryKeyDialog, wipeDialog,
 } from './lock';
 import { prfSupported, registerPasskey } from './passkey';
 import { alert, button, confirm, errorMessage, form, formatSize, h, modal } from './ui';
@@ -30,13 +30,45 @@ export async function protectDialog(vault: Vault, links: DiskLinks | null): Prom
     },
   });
   if (!values) return false;
+  await showNewKey(vault, links, key, 'Some linked files are not protected yet', 'which was stored in the clear');
+  return true;
+}
+
+/** After the library got the new key `key`: rewrites the linked files for it, shows it, tells what was not rewritten. */
+async function showNewKey(vault: Vault, links: DiskLinks | null, key: string, title: string, oldKey: string): Promise<void> {
   const stale = (await links?.rewriteAll(vault)) ?? [];
   await recoveryKeyDialog(key);
-  if (stale.length > 0) {
-    await alert('Some linked files are not protected yet',
-      `The files on disk linked to these documents could not be rewritten: ${stale.join(', ')}. ` +
-      'They are still encrypted with the old library key, which was stored in the clear. Open and save each document to rewrite its file.');
-  }
+  if (stale.length === 0) return;
+  await alert(title,
+    `The files on disk linked to these documents could not be rewritten: ${stale.join(', ')}. ` +
+    `They are still encrypted with the old library key, ${oldKey}. Open and save each document to rewrite its file.`);
+}
+
+/** Changes the passphrase and the library key, then shows the new recovery key; true when done. */
+export async function changePassphraseDialog(vault: Vault, links: DiskLinks | null): Promise<boolean> {
+  const hadPasskey = (await vault.passkey()) !== null;
+  let key = '';
+  const values = await form({
+    title: 'Change passphrase',
+    text: 'Every document is encrypted again with a new key, protected by the new passphrase. You get a new recovery key ' +
+      `next${hadPasskey ? ', and the passkey is removed: add it again in Settings' : ''}. ` +
+      'The old passphrase and recovery key still open old copies of this library, not what you write from now on. ' +
+      'Backups keep the passphrase each was made with.',
+    fields: [
+      { name: 'old', label: 'Current passphrase', type: 'password', autocomplete: 'current-password' },
+      { name: 'new', label: 'New passphrase', type: 'password', autocomplete: 'new-password' },
+      { name: 'repeat', label: 'Repeat new passphrase', type: 'password', autocomplete: 'new-password' },
+    ],
+    submit: 'Change',
+    validate: async (v) => {
+      if ((v.new ?? '').length < MIN_PASSPHRASE) return `Use at least ${MIN_PASSPHRASE} characters.`;
+      if (v.new !== v.repeat) return 'The new passphrases do not match.';
+      key = await vault.changePassphrase(v.old ?? '', v.new ?? '');
+      return null;
+    },
+  });
+  if (!values) return false;
+  await showNewKey(vault, links, key, 'Some linked files keep the old key', 'which the old recovery key opens');
   return true;
 }
 
@@ -90,7 +122,9 @@ export function settingsDialog(vault: Vault, actions: DocActions, host: Settings
         h('p', {}, h('strong', {}, 'Protected'), ' with a passphrase. sealoffice locks after a while without activity.'),
         h('div', { class: 'settings-actions' },
           button('Change passphrase…', () => run(async () => {
-            if (await changePassphraseDialog(vault)) await alert('Passphrase changed', 'Use the new passphrase from now on.');
+            if (!(await changePassphraseDialog(vault, actions.diskLinks))) return;
+            await renderProtection();
+            await alert('Passphrase changed', 'Use the new passphrase and the new recovery key from now on.');
           })),
           button('Show recovery key…', () => run(() => showRecoveryKeyDialog(vault))),
           passkeyButton,

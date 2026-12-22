@@ -87,8 +87,9 @@ export class DiskLinks {
   }
 
   /**
-   * Rewrites the linked files of the library's documents for a new library key:
-   * the old one was kept in the clear, so a file sealed to it is not protected.
+   * Rewrites the linked files of the library's documents for a new library key,
+   * so that whoever has the old one (it was in the clear, or its passphrase
+   * leaked) cannot open them.
    * Locked documents have their own key and are left as they are. Resolves to
    * the names of the documents whose file could not be rewritten.
    */
