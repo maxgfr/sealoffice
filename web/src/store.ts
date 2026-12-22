@@ -30,7 +30,12 @@ export class MemoryStore implements BlobStore {
   }
 }
 
-/** Origin Private File System storage under one root directory. */
+/**
+ * Origin Private File System storage under one root directory. A file is
+ * created empty and gets its bytes when the write ends, so one that was cut
+ * short (crash, storage full) leaves an empty file: `get` takes it for absent.
+ * Nothing is ever stored empty.
+ */
 export class OpfsStore implements BlobStore {
   constructor(private readonly rootName = 'sealoffice') {}
 
@@ -63,7 +68,7 @@ export class OpfsStore implements BlobStore {
     const [dir, name] = found;
     try {
       const file = await (await dir.getFileHandle(name)).getFile();
-      return new Uint8Array(await file.arrayBuffer());
+      return file.size === 0 ? null : new Uint8Array(await file.arrayBuffer());
     } catch (error) {
       if (isNotFound(error)) return null;
       throw error;
@@ -74,12 +79,15 @@ export class OpfsStore implements BlobStore {
     const found = await this.parent(key, true);
     if (!found) throw new Error(`cannot create ${key}`);
     const [dir, name] = found;
-    const writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
+    const handle = await dir.getFileHandle(name, { create: true });
+    let writable: FileSystemWritableFileStream | undefined;
     try {
+      writable = await handle.createWritable();
       await writable.write(new Uint8Array(bytes));
       await writable.close();
     } catch (error) {
-      await writable.abort();
+      await writable?.abort().catch(() => undefined); // already closed by the failure
+      await handle.getFile().then((file) => (file.size === 0 ? dir.removeEntry(name) : undefined)).catch(() => undefined);
       throw error;
     }
   }

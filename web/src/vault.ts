@@ -87,6 +87,19 @@ export class VaultLockedError extends Error {
   }
 }
 
+/**
+ * A new library key is decided but not in place yet, most often for lack of
+ * storage: the library opens once `resumeCommit` gets through.
+ */
+export class UnfinishedCommitError extends Error {
+  constructor(cause: unknown) {
+    super(
+      `the change of the library key could not be finished (${isStorageFull(cause) ? 'storage is full' : errorText(cause)}). ` +
+      'Your documents are intact. Free some space on this device, then reload this page: it finishes the change, and the library ' +
+      'opens with the new passphrase. Do not clear the data of this site: that would delete the library', { cause });
+  }
+}
+
 /** A locked document whose key is not in memory; `openDoc` first. */
 export class DocLockedError extends Error {
   constructor() {
@@ -180,35 +193,74 @@ export class Vault {
    * every document and version not under a document lock is encrypted again
    * for it, then the new key and index are committed (`resumeCommit`), so that
    * a crash at any step leaves one whole library: the old one, or the new one.
-   * Resolves to the new key's recovery form.
+   * A failure before the commit removes what was written; a `lock` before it
+   * stops the change. Resolves to the new key's recovery form.
    */
   private async rekey(old: SealIdentity, passphrase: string): Promise<string> {
+    // `lock` is not queued: it empties `this.entries` at any await, and an index made from that would drop every document.
+    const checkOpen = (): void => {
+      if (this.identity !== old) throw new VaultLockedError();
+    };
+    checkOpen();
+    const before = this.entries;
     const next = this.seal.Identity.generate();
     const entries: DocEntry[] = [];
     // Once the new identity is written the commit is decided: a later failure closes the vault.
-    let decided = false;
+    let step: 'preparing' | 'committing' | 'decided' = 'preparing';
     try {
-      for (const entry of this.entries) {
+      for (const entry of before) {
         entries.push(entry.lock ? copyEntry(entry) : await this.reencrypt(entry, old, next));
+        checkOpen();
       }
       const json = JSON.stringify({ version: INDEX_VERSION, docs: entries });
       await this.store.put(NEXT_INDEX_KEY, next.encrypt(new TextEncoder().encode(json)));
+      checkOpen();
+      step = 'committing';
       await this.store.put(NEXT_IDENTITY_KEY, next.wrap(passphrase));
-      decided = true;
+      step = 'decided';
       await this.resumeCommit();
     } catch (error) {
       next.free();
-      if (!decided) throw error;
-      // The old key must not write again: reopening finishes the commit.
-      this.lock();
-      const cause = error instanceof Error ? error.message : String(error);
-      throw new Error(`the new passphrase is set, but finishing failed (${cause}); reload the page and open the library with it`, { cause: error });
+      if (step === 'decided') {
+        // The old key must not write again: reopening finishes the commit.
+        this.lock();
+        throw new Error(`the new passphrase is set, but ${errorText(error)}`, { cause: error });
+      }
+      const locked = this.identity !== old;
+      await this.undoRekey(before, step === 'committing');
+      if (locked) throw new VaultLockedError(); // not the error of using a freed key
+      if (!isStorageFull(error)) throw error;
+      throw new Error('not enough storage to encrypt every document again (it takes as much free space as the library itself). ' +
+        'Nothing was changed: free some space, then try again', { cause: error });
     }
-    this.replaceIdentity(next);
-    this.protectedLibrary = true;
-    this.entries = entries;
-    await this.sweepOrphans();
-    return secretKey(next);
+    const key = secretKey(next);
+    if (this.identity === old) {
+      this.replaceIdentity(next);
+      this.protectedLibrary = true;
+      this.entries = entries;
+    } else {
+      next.free(); // Locked since the commit: it stays locked, under the new passphrase.
+    }
+    await this.sweepOrphans(entries);
+    return key;
+  }
+
+  /** Removes what a refused `rekey` wrote, leaving the documents `before` as they were. */
+  private async undoRekey(before: DocEntry[], committing: boolean): Promise<void> {
+    try {
+      // First: a failed write may still have reached the store, and this file alone decides the commit.
+      if (committing) await this.store.delete(NEXT_IDENTITY_KEY);
+    } catch (error) {
+      console.warn('could not undo the change of library key; the next opening settles it:', error);
+      this.lock(); // It may be committed there: the old key must not write again.
+      return;
+    }
+    try {
+      await this.store.delete(NEXT_INDEX_KEY);
+      await this.sweepOrphans(before);
+    } catch (error) {
+      console.warn('could not clean up after the change of library key; the next opening does it:', error);
+    }
   }
 
   /** Stores the library key in the clear again, after checking `passphrase`; removes the passkey. */
@@ -248,12 +300,16 @@ export class Vault {
     const nextIdentity = await this.store.get(NEXT_IDENTITY_KEY);
     const nextIndex = await this.store.get(NEXT_INDEX_KEY);
     if (nextIdentity && nextIndex) {
-      await this.store.put(IDENTITY_KEY, nextIdentity);
-      await this.store.put(INDEX_KEY, nextIndex);
-      await this.store.delete(PLAIN_IDENTITY_KEY);
-      await this.dropPasskey();
-      await this.store.delete(NEXT_INDEX_KEY);
-      await this.store.delete(NEXT_IDENTITY_KEY);
+      try {
+        await this.store.put(IDENTITY_KEY, nextIdentity);
+        await this.store.put(INDEX_KEY, nextIndex);
+        await this.store.delete(PLAIN_IDENTITY_KEY);
+        await this.dropPasskey();
+        await this.store.delete(NEXT_INDEX_KEY);
+        await this.store.delete(NEXT_IDENTITY_KEY);
+      } catch (error) {
+        throw new UnfinishedCommitError(error);
+      }
     } else if (nextIndex) {
       await this.store.delete(NEXT_INDEX_KEY);
     } else if (nextIdentity) {
@@ -347,16 +403,18 @@ export class Vault {
 
   /** Loads the index with `identity` and makes it the open library's key. */
   private async openWith(identity: SealIdentity, isProtected: boolean): Promise<void> {
+    let entries: DocEntry[];
     try {
-      this.entries = await this.loadIndex(identity);
+      entries = await this.loadIndex(identity);
     } catch (error) {
       identity.free();
       throw error;
     }
     this.replaceIdentity(identity);
     this.protectedLibrary = isProtected;
+    this.entries = entries;
     if (this.migrated) await this.saveIndex();
-    await this.sweepOrphans();
+    await this.sweepOrphans(entries);
   }
 
   /**
@@ -403,21 +461,22 @@ export class Vault {
       const secret = parseRecoveryKey(key);
       if (!secret) throw new Error(`this is not a recovery key (it starts with ${RECOVERY_KEY_PREFIX})`);
       const identity = this.seal.Identity.from_secret_key(secret);
+      let entries: DocEntry[];
       try {
         if (!(await this.store.get(INDEX_KEY))) throw new Error('the vault index is missing');
-        this.entries = await this.loadIndex(identity).catch((error: unknown) => {
+        entries = await this.loadIndex(identity).catch((error: unknown) => {
           throw new Error(`this recovery key does not open this vault (${error instanceof Error ? error.message : String(error)})`);
         });
         await this.store.put(IDENTITY_KEY, identity.wrap(newPassphrase));
       } catch (error) {
         identity.free();
-        this.entries = [];
         throw error;
       }
       this.replaceIdentity(identity);
       this.protectedLibrary = true;
+      this.entries = entries;
       if (this.migrated) await this.saveIndex();
-      await this.sweepOrphans();
+      await this.sweepOrphans(entries);
     });
   }
 
@@ -792,9 +851,12 @@ export class Vault {
     }
   }
 
-  /** Removes document blobs the index does not name (left by interrupted writes). */
-  private async sweepOrphans(): Promise<void> {
-    const live = new Set(this.entries.flatMap((e) => [e.blob, ...e.versions.map((v) => v.blob)]));
+  /**
+   * Removes document blobs that `entries`, the whole index, does not name (left
+   * by interrupted writes). Given by the caller: `lock` empties `this.entries`.
+   */
+  private async sweepOrphans(entries: DocEntry[]): Promise<void> {
+    const live = new Set(entries.flatMap((e) => [e.blob, ...e.versions.map((v) => v.blob)]));
     for (const key of await this.store.list()) {
       if (isSweepable(key) && !live.has(key)) await this.dropBlob(key);
     }
@@ -850,6 +912,14 @@ export class Vault {
  */
 export function isSweepable(key: string): boolean {
   return key.startsWith(DOCS_PREFIX) && key.endsWith(DOC_SUFFIX) && !key.slice(DOCS_PREFIX.length).includes('/');
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function isStorageFull(error: unknown): boolean {
+  return error instanceof Error && error.name === 'QuotaExceededError';
 }
 
 /** Throws unless `prf` is a 32-byte WebAuthn PRF output. */

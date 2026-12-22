@@ -248,6 +248,113 @@ describe('vault', () => {
     expect(outcomes.slice(at).every((o) => o === 'new')).toBe(true);
   });
 
+  /** Runs `hook` (once armed) while an operation of the vault is waiting for the store. */
+  class HookedStore extends MemoryStore {
+    private countdown = 0;
+    private hook = (): void => undefined;
+
+    /** Calls `hook` during the `n`th store operation from now. */
+    arm(n: number, hook: () => void): void {
+      this.countdown = n;
+      this.hook = hook;
+    }
+
+    private step(): void {
+      if (this.countdown > 0 && --this.countdown === 0) this.hook();
+    }
+
+    override async get(key: string): Promise<Uint8Array | null> {
+      this.step();
+      return super.get(key);
+    }
+
+    override async put(key: string, value: Uint8Array): Promise<void> {
+      this.step();
+      await super.put(key, value);
+    }
+  }
+
+  test('a lock at any point of a passphrase change stops it or lets it finish, and never empties the library', async () => {
+    const NEXT = 'new passphrase 2';
+    const outcomes: string[] = [];
+    for (let n = 1; ; n++) {
+      const store = new HookedStore();
+      const vault = new Vault(store, crypto);
+      await vault.create(PASS);
+      const a = await vault.write('a.docx', bytes('a1'));
+      const locked = await vault.write('b.docx', bytes('b1'));
+      await vault.lockDoc(locked.id, 'document passphrase');
+      const before = [...store.blobs.keys()].sort();
+      let fired = false;
+      store.arm(n, () => {
+        fired = true;
+        vault.lock();
+      });
+      const result = await vault.changePassphrase(PASS, NEXT).then(() => 'new', (error: unknown) => error);
+      if (!fired) break;
+      if (result !== 'new') {
+        // Nothing written, or nothing left of it.
+        expect(result).toBeInstanceOf(VaultLockedError);
+        expect([...store.blobs.keys()].sort()).toEqual(before);
+      }
+      outcomes.push(result === 'new' ? 'new' : 'old');
+      expect(vault.unlocked).toBe(false);
+      const reopened = new Vault(store, crypto);
+      await reopened.unlock(result === 'new' ? NEXT : PASS);
+      expect(text(await reopened.read(a.id))).toBe('a1');
+      await reopened.openDoc(locked.id, 'document passphrase');
+      expect(text(await reopened.read(locked.id))).toBe('b1');
+    }
+    expect(outcomes[0]).toBe('old');
+    expect(outcomes.at(-1)).toBe('new');
+    // One switch, at the commit.
+    expect(outcomes.slice(outcomes.indexOf('new')).every((o) => o === 'new')).toBe(true);
+  });
+
+  test('a lock while the recovery key resets the passphrase does not sweep the documents', async () => {
+    const store = new HookedStore();
+    const vault = new Vault(store, crypto);
+    const recovery = await vault.create(PASS);
+    const a = await vault.write('a.docx', bytes('a1'));
+    vault.lock();
+    const fresh = new Vault(store, crypto);
+    for (let n = 1; n <= 8; n++) {
+      store.arm(n, () => fresh.lock());
+      await fresh.resetWithRecoveryKey(recovery, `passphrase number ${n}`);
+      store.arm(0, () => undefined);
+      expect(text(await fresh.read(a.id))).toBe('a1');
+      fresh.lock();
+    }
+  });
+
+  test('a refused write that reached the store anyway does not keep the old key writing', async () => {
+    /** Reports a failure after storing the new identity, and cannot delete it. */
+    class LyingStore extends MemoryStore {
+      lying = false;
+
+      override async put(key: string, value: Uint8Array): Promise<void> {
+        await super.put(key, value);
+        if (this.lying && key === 'identity.pqb.next') throw new Error('put failed');
+      }
+
+      override async delete(key: string): Promise<void> {
+        if (this.lying && key === 'identity.pqb.next') throw new Error('delete failed');
+        await super.delete(key);
+      }
+    }
+    const store = new LyingStore();
+    const vault = new Vault(store, crypto);
+    await vault.create(PASS);
+    const a = await vault.write('a.docx', bytes('a1'));
+    store.lying = true;
+    await expect(vault.changePassphrase(PASS, 'new passphrase 2')).rejects.toThrow('put failed');
+    expect(vault.unlocked).toBe(false);
+    store.lying = false;
+    const reopened = new Vault(store, crypto);
+    await reopened.unlock('new passphrase 2');
+    expect(text(await reopened.read(a.id))).toBe('a1');
+  });
+
   test('a flipped byte is detected before decryption', async () => {
     const { store, vault } = await fresh();
     const a = await vault.write('a.docx', bytes('x'.repeat(500)));
