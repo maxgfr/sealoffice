@@ -182,7 +182,7 @@ have not been independently audited; see pqbox's
 - **Encrypted exports.** A `.pqb` export is encrypted with a passphrase you
   choose for that file; a protected Office export uses Office Agile
   encryption. Both are independent of the library.
-- **PDF exports** are not encrypted, like an original-file download. They are
+- **PDF exports** are not encrypted, like the plain Word, Excel or PowerPoint file. They are
   made in the page by the seal-pdf wasm; the document is not sent anywhere
   to be converted.
 - **Share links.** The decryption key travels in the link's `#fragment`,

@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
-  Check, DIST, SHOTS, WORD, docxXml, downloadOriginal, editorShown, goHome, hasWebGpu, launch, openCard, readClipboard, serve, shot,
+  Check, DIST, SHOTS, WORD, docxXml, downloadWord, editorShown, goHome, hasWebGpu, launch, openCard, readClipboard, serve, shot,
   startUnprotected, typeInEditor, waitHome,
 } from './lib';
 
@@ -340,7 +340,7 @@ async function main(): Promise<number> {
     await press(page, 'ArrowDown');
 
     await goHome(page);
-    const path = await downloadOriginal(page, WORD);
+    const path = await downloadWord(page, WORD);
     const xml = docxXml(path);
     const styles = docxXml(path, 'word/styles.xml');
     const base = Number(/<w:docDefaults>[\s\S]*?<w:sz w:val="(\d+)"\/>/.exec(styles)?.[1] ?? 20);

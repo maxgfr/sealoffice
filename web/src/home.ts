@@ -4,7 +4,7 @@
 // how the library is stored and protected.
 import type { BlankKind } from './editor';
 import { type DocActions, LIVE_PRIVACY } from './docactions';
-import { canExport, DOWNLOAD_FORMATS } from './exporter';
+import { canExport, DOWNLOAD_FORMATS, downloadLabel } from './exporter';
 import { fileIcon, icon } from './icons';
 import { ACCEPT } from './importer';
 import { SORT_SETTING, VIEW_SETTING } from './localsettings';
@@ -351,8 +351,8 @@ export class Home {
       { label: 'Version history', action: refreshAfter(() => a.history(entry)) },
       {
         label: 'Download',
-        items: DOWNLOAD_FORMATS.map(([format, label]) => ({
-          label,
+        items: DOWNLOAD_FORMATS.map((format) => ({
+          label: downloadLabel(format, entry.name),
           disabled: !canExport(format, entry.name),
           action: () => this.run(() => a.exportDoc(entry.id, format)),
         })),

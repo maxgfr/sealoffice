@@ -3,7 +3,7 @@
 // name (renamed in place), its save state, Share, Download ▸, ⋯ and, in a
 // protected library, Lock library. The editor's canvas starts below it.
 import type { DocActions } from './docactions';
-import { canExport, DOWNLOAD_FORMATS } from './exporter';
+import { canExport, DOWNLOAD_FORMATS, downloadLabel } from './exporter';
 import { fileIcon, icon } from './icons';
 import { h, type MenuItem, menuButton } from './ui';
 import type { DocEntry, Vault } from './vault';
@@ -49,8 +49,8 @@ export class AppBar {
       const entry = await this.savedEntry('Share');
       if (entry) await actions.shareDoc(entry.id);
     }));
-    const downloadMenu = menuButton([icon('download', 16), h('span', {}, 'Download')], 'Download', () => DOWNLOAD_FORMATS.map(([format, label]) => ({
-      label,
+    const downloadMenu = menuButton([icon('download', 16), h('span', {}, 'Download')], 'Download', () => DOWNLOAD_FORMATS.map((format) => ({
+      label: downloadLabel(format, host.currentName()),
       disabled: !canExport(format, host.currentName()),
       action: run(async () => {
         const entry = await this.savedEntry('Download');

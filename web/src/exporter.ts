@@ -1,16 +1,39 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Exports of a saved vault document, and the download itself.
 import { ENCRYPTED_EXTENSION, type SealCrypto } from './crypto';
-import type { NamedBytes } from './importer';
+import { fileFamily } from './icons';
+import { extension, type NamedBytes } from './importer';
 import { canPdf, toPdf } from './pdf';
 import { busy, button } from './ui';
 
 export type ExportFormat = 'encrypted' | 'office' | 'plain' | 'pdf';
 
 /** The Download menus' entries, in order. */
-export const DOWNLOAD_FORMATS: readonly [ExportFormat, string][] = [
-  ['plain', 'Original'], ['encrypted', 'Encrypted .pqb'], ['office', 'Password-protected Office'], ['pdf', 'PDF'],
-];
+export const DOWNLOAD_FORMATS: readonly ExportFormat[] = ['plain', 'encrypted', 'office', 'pdf'];
+
+const APPS = { docx: 'Word', xlsx: 'Excel', pptx: 'PowerPoint' } as const;
+
+/** What a document named `name` is as a plain file, such as "Word file (.docx)": it holds the last changes. */
+export function plainLabel(name: string): string {
+  const ext = extension(name);
+  const family = fileFamily(name);
+  if (ext === 'csv') return 'CSV file (.csv)';
+  return family === 'other' ? 'Plain file' : `${APPS[family]} file (.${ext})`;
+}
+
+/** A Download menu's entry for a document named `name`. */
+export function downloadLabel(format: ExportFormat, name: string): string {
+  switch (format) {
+    case 'plain':
+      return plainLabel(name);
+    case 'encrypted':
+      return 'Encrypted .pqb';
+    case 'office':
+      return 'Password-protected Office';
+    case 'pdf':
+      return 'PDF';
+  }
+}
 
 /** Whether a document named `name` can be downloaded in `format`. */
 export function canExport(format: ExportFormat, name: string): boolean {

@@ -123,17 +123,17 @@ export async function cardMenu(page: Page, name: string, ...items: string[]): Pr
   for (const item of items) await page.getByRole('menuitem', { name: item, exact: true }).click();
 }
 
-/** Downloads `name` as its original file from the home screen and returns its path. */
-export async function downloadOriginal(page: Page, name: string): Promise<string> {
+/** Downloads the Word document `name` as a plain file from the home screen and returns its path. */
+export async function downloadWord(page: Page, name: string): Promise<string> {
   const downloading = page.waitForEvent('download', { timeout: 30_000 });
-  await cardMenu(page, name, 'Download', 'Original');
+  await cardMenu(page, name, 'Download', 'Word file (.docx)');
   return (await downloading).path();
 }
 
 /** The Word document's text, from the home screen. */
 export async function wordText(page: Page, name = WORD): Promise<string> {
   await card(page, name).waitFor({ timeout: 30_000 });
-  return docxText(await downloadOriginal(page, name));
+  return docxText(await downloadWord(page, name));
 }
 
 /** Opens `name`'s card in the editor. */

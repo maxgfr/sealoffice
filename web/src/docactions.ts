@@ -7,7 +7,7 @@ import type { Autosaver } from './autosave';
 import { createBackup, openBackup, restoreBackup } from './backup';
 import { type DiskLinks, pickEncryptedFile, pickSaveTarget } from './diskfile';
 import { ENCRYPTED_EXTENSION, type SealCrypto } from './crypto';
-import { canOfficeProtect, download, downloadPdf, exportDocument, type ExportFormat, rescueButton } from './exporter';
+import { canOfficeProtect, download, downloadPdf, exportDocument, type ExportFormat, plainLabel, rescueButton } from './exporter';
 import {
   checkDocument, decryptFile, extension, importFile, isDocumentName, type NamedBytes, withoutEncryptedExtension, type AskSecret,
 } from './importer';
@@ -161,7 +161,7 @@ export class DocActions {
         h('div', { class: 'choices' },
           button('Encrypted .pqb file (passphrase)', () => close('encrypted'), 'primary'),
           canOfficeProtect(entry.name) ? button('Password-protected Office file', () => close('office')) : null,
-          button('Original file, not encrypted', () => close('plain')),
+          button(`${plainLabel(entry.name)}, not encrypted`, () => close('plain')),
           canPdf(entry.name) ? button('PDF, not encrypted', () => close('pdf')) : null,
         ),
         h('div', { class: 'actions' }, button('Cancel', () => close(null))),

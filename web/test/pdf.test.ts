@@ -28,7 +28,7 @@ describe('pdf names', () => {
   });
 
   test('the Download menu offers PDF, disabled for CSV', () => {
-    expect(DOWNLOAD_FORMATS.map(([format]) => format)).toContain('pdf');
+    expect(DOWNLOAD_FORMATS).toContain('pdf');
     expect(canExport('pdf', 'a.xlsx')).toBe(true);
     expect(canExport('pdf', 'a.csv')).toBe(false);
     expect(canExport('plain', 'a.csv')).toBe(true);
