@@ -53,6 +53,9 @@ export function rescueButton(file: NamedBytes | null): HTMLButtonElement | null 
   return file && button('Download it, not encrypted', () => download(file));
 }
 
+/** How long a file offered for download stays readable: iOS asks first whether to download, and reads it after. */
+const KEEP_URL_MS = 60_000;
+
 export function download(file: NamedBytes, type = 'application/octet-stream'): void {
   const url = URL.createObjectURL(new Blob([new Uint8Array(file.bytes)], { type }));
   const a = document.createElement('a');
@@ -62,6 +65,5 @@ export function download(file: NamedBytes, type = 'application/octet-stream'): v
   document.body.append(a);
   a.click();
   a.remove();
-  // Some browsers read the URL just after the click returns.
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), KEEP_URL_MS);
 }

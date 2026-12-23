@@ -48,7 +48,8 @@ function oldKeyOffer(vault: Vault): HTMLElement {
     button('Download the current library key', () => {
       vault.clearKey().then((key) => {
         download({ name: 'sealoffice-old-library-key.txt', bytes: new TextEncoder().encode(recoveryKeyFile(key)) });
-        status.textContent = 'Downloaded.';
+        // The browser does not say how it ends: refused, or the disk full.
+        status.textContent = 'Download started. Check that you have the file before you protect the library.';
       }).catch((error: unknown) => {
         status.textContent = `Could not download the key: ${errorMessage(error)}`;
       });
