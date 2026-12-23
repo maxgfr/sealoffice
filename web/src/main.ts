@@ -153,12 +153,17 @@ function takeShareLink(): { link: SharedLink | null; error: unknown } {
   }
 }
 
-/** Disk links where the browser supports them (Chrome, Edge). */
+/** Disk links where the browser supports them (Chrome, Edge) and gives their storage: without it the library opens all the same. */
 async function loadDiskLinks(vault: Vault, seal: SealCrypto): Promise<DiskLinks | null> {
   if (!diskLinksSupported()) return null;
   const links = new DiskLinks(new IdbHandleStore(), vault, seal);
-  await links.load();
-  return links;
+  try {
+    await links.load();
+    return links;
+  } catch (error) {
+    console.warn('files on disk cannot be linked:', error);
+    return null;
+  }
 }
 
 /** Once the library is open: offers to store the shared document. */

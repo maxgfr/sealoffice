@@ -9,8 +9,13 @@ const SALT_BYTES = 32;
 /** Whether this browser says it can evaluate PRF; when unsure, no passkey button is shown. */
 export async function prfSupported(): Promise<boolean> {
   if (typeof PublicKeyCredential === 'undefined' || !('getClientCapabilities' in PublicKeyCredential)) return false;
-  const capabilities = await PublicKeyCredential.getClientCapabilities();
-  return capabilities['extension:prf'] === true;
+  try {
+    const capabilities = await PublicKeyCredential.getClientCapabilities();
+    return capabilities['extension:prf'] === true;
+  } catch (error) {
+    console.warn('passkeys unavailable:', error);
+    return false;
+  }
 }
 
 /** Creates a passkey for this protected library and lets it unlock the library. */

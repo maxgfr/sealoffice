@@ -399,10 +399,15 @@ export class Vault {
     return this.unlockFrom(PASSKEY_IDENTITY_KEY, (wrapped) => this.seal.Identity.unlock_with_prf(wrapped, prf));
   }
 
-  /** The registered passkey, or null. */
+  /** The registered passkey, or null; also null when its file is damaged: the passphrase opens the library without it. */
   async passkey(): Promise<PasskeyInfo | null> {
     const raw = await this.store.get(PASSKEY_INFO_KEY);
-    return raw && parsePasskeyInfo(new TextDecoder().decode(raw));
+    try {
+      return raw && parsePasskeyInfo(new TextDecoder().decode(raw));
+    } catch (error) {
+      console.warn('the passkey cannot be used:', error);
+      return null;
+    }
   }
 
   /** Lets the passkey whose PRF output for `info.salt` is `prf` unlock the vault. */

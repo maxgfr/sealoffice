@@ -40,7 +40,13 @@ export class OpfsStore implements BlobStore {
   constructor(private readonly rootName = 'sealoffice') {}
 
   private async root(): Promise<FileSystemDirectoryHandle> {
-    const origin = await navigator.storage.getDirectory();
+    let origin: FileSystemDirectoryHandle;
+    try {
+      origin = await navigator.storage.getDirectory();
+    } catch (error) {
+      throw new Error('this browser does not let sealoffice store documents. A private window or blocked site data does that: ' +
+        'open the page in a normal window, or allow site data for this address', { cause: error });
+    }
     return origin.getDirectoryHandle(this.rootName, { create: true });
   }
 

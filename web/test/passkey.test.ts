@@ -89,6 +89,16 @@ describe('passkey', () => {
     await expect(vault.unlockWithPrf(fakePrf(1))).rejects.toThrow('no passkey for this vault');
   });
 
+  test('a damaged passkey file does not stand in the way of the passphrase', async () => {
+    const { store, id } = await withPasskey();
+    store.blobs.set('passkey.json', bytes('{"credentialId":'));
+    const vault = new Vault(store, crypto);
+    // The lock screen asks this before it shows the passphrase field.
+    expect(await vault.passkey()).toBeNull();
+    await vault.unlock(PASS);
+    expect(text(await vault.read(id))).toBe('via passkey');
+  });
+
   test('addPasskey needs an unlocked vault', async () => {
     const { vault } = await withPasskey();
     await expect(vault.addPasskey(fakePrf(3), INFO)).rejects.toThrow('the vault is locked');

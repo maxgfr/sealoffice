@@ -126,3 +126,9 @@ describe('a write cut short leaves an empty file, never taken for a key', () => 
     await expectComplete(reopened);
   });
 });
+
+test('a browser that refuses to store anything is told apart from a broken library', async () => {
+  const refused = { getDirectory: () => Promise.reject(new DOMException('The operation is insecure.', 'SecurityError')) };
+  Object.defineProperty(navigator, 'storage', { configurable: true, value: refused });
+  await expect(new Vault(new OpfsStore(), crypto).state()).rejects.toThrow('private window');
+});
