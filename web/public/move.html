@@ -63,6 +63,8 @@ async function hasData() {
 }
 
 let db = null;
+/** The folders emptied since the copy began: what was in one here must not mix with what comes. */
+const emptied = new Set();
 /** What each message of the old address does here. The sender waits for the answer to each. */
 const steps = {
   async database({ name, version, stores }) {
@@ -89,6 +91,12 @@ const steps = {
   },
   async file({ path, file }) {
     let dir = await navigator.storage.getDirectory();
+    if (!emptied.has(path[0])) {
+      await dir.removeEntry(path[0], { recursive: true }).catch((error) => {
+        if (error.name !== "NotFoundError") throw error;
+      });
+      emptied.add(path[0]);
+    }
     const name = path.at(-1);
     for (const part of path.slice(0, -1)) dir = await dir.getDirectoryHandle(part, { create: true });
     const handle = await dir.getFileHandle(name, { create: true });
@@ -122,6 +130,7 @@ addEventListener("message", async (event) => {
     if (step === "end") $("go").disabled = false;
     else say("Copying… keep both windows open.");
   } catch (error) {
+    emptied.clear();
     popup.postMessage({ app, answer: id, error: String(error?.message ?? error) }, OLD);
     say(`Not finished: ${error?.message ?? error} The old copy was not touched. You can try again.`);
     $("replace").hidden = false;
@@ -147,6 +156,7 @@ $("go").addEventListener("click", () => {
     say("The browser blocked the window of the old address. Allow it, then try again.");
     return;
   }
+  emptied.clear();
   $("go").disabled = true;
   say("Confirm in the window that opened.");
   clearInterval(hello);

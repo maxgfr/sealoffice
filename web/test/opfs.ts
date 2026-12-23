@@ -68,6 +68,10 @@ class FakeDir {
   async *entries(): AsyncGenerator<[string, FakeDir | FakeFile]> {
     yield* [...this.children];
   }
+
+  async *keys(): AsyncGenerator<string> {
+    yield* [...this.children.keys()];
+  }
 }
 
 export class FakeOpfs {
