@@ -47,8 +47,8 @@ const fresh = (path: string): Promise<Response> => fetch(new Request(resolve(pat
 /**
  * A copy from this app's own caches only: this deploy's first, then the others it kept (a page
  * still running the previous deploy). Never `caches.match()`, which searches every cache of the
- * origin, and the origin (maxgfr.github.io) is shared by other sites, which could plant a
- * response for our URLs in a cache of theirs.
+ * origin: where it is shared with other sites, they could plant a response for our URLs in a
+ * cache of theirs.
  */
 async function ownMatch(request: Request, options?: CacheQueryOptions): Promise<Response | undefined> {
   const names = (await caches.keys()).filter((name) => name.startsWith(PREFIX) && name !== META && name !== CACHE);

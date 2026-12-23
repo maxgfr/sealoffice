@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// The settings kept in localStorage, which other sites of the origin share:
+// The settings kept in localStorage, which any other site of the origin shares:
 // each key carries the name of this one, and only those are ever deleted.
 
 export const IDLE_SETTING = 'sealoffice-idle-minutes';

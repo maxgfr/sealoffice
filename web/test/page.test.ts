@@ -13,9 +13,9 @@ test('the pages have a description and an icon that exists', async () => {
   }
 });
 
-test('the installed app is told apart from the other sites of the origin', async () => {
+test('the installed app is the whole site, whatever page it was installed from', async () => {
   expect(await read('index.html')).toContain('<link rel="manifest" href="./manifest.webmanifest" />');
   const manifest = JSON.parse(await read('public/manifest.webmanifest')) as Record<string, unknown>;
-  expect(manifest).toMatchObject({ id: '/sealoffice/', start_url: './', scope: './' });
+  expect(manifest).toMatchObject({ id: '/', start_url: './', scope: './' });
   for (const { src } of manifest.icons as { src: string }[]) expect(await read(`public/${src}`)).toStartWith('<svg');
 });

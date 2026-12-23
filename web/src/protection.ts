@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Protection by default. The live site shares its origin (maxgfr.github.io)
-// with other sites, and OPFS belongs to the origin: an unprotected library's
-// key, kept in the clear there, can be read by any page of that origin. So a
-// new library is protected unless the user explicitly opts out, and an
-// unprotected one says so on the home screen until it is protected.
+// Protection by default. OPFS belongs to the origin, which a self-hosted copy
+// can share with other sites, as the live site did (maxgfr.github.io) before it
+// had its own domain: an unprotected library's key, kept in the clear there,
+// can be read by any page of that origin. So a new library is protected unless
+// the user explicitly opts out, and an unprotected one says so on the home
+// screen until it is protected.
 import type { Vault } from './vault';
 
 export const MIN_PASSPHRASE = 10;
@@ -59,5 +60,5 @@ export function dismissProtectBanner(store: SessionStore | null = session()): vo
 /** Where the risk comes from, in the words of the page's own address. */
 export function sharedOriginRisk(host: string): string {
   return `Its key is stored in the clear in this browser, where any page served from ${host} can read it, ` +
-    'including other sites published at that address, and anyone using this browser profile.';
+    'and so can anyone using this browser profile.';
 }

@@ -25,9 +25,10 @@ deployment pipeline.
 
 - **Unprotected library (explicit opt-out; new libraries are protected by
   default).** Readable by anyone with access to the
-  browser profile, and on the live site by any script on the shared
-  `maxgfr.github.io` origin: the library key is stored in the clear next to
-  the encrypted documents. Reading it that way is not a vulnerability.
+  browser profile, and by any script on the site's origin (for a library left
+  at the live site's old address, the shared `maxgfr.github.io` origin): the
+  library key is stored in the clear next to the encrypted documents. Reading
+  it that way is not a vulnerability.
 - **Protected library.** Documents, versions and the index must not be
   readable from a copy of the storage without the passphrase, the recovery
   key or the passkey.

@@ -4,7 +4,7 @@ An office suite for Word, Excel and PowerPoint files that runs entirely in the
 browser. Your documents stay on your device, and you can encrypt them as much
 as you need: the whole library, one document, or a single export.
 
-Live: https://maxgfr.github.io/sealoffice
+Live: https://sealoffice.maxgfr.fr/
 
 Powered by [ibisOffice](https://github.com/ibisjp/ibis-office).
 
@@ -212,16 +212,21 @@ have not been independently audited; see pqbox's
 - While a document is open, its key and its contents are in the browser's
   memory in plaintext. Malware on your machine or a malicious browser
   extension can read them.
-- The live site shares its origin, `maxgfr.github.io`, with the account's
-  other GitHub Pages projects, and OPFS belongs to the origin, not the path.
-  A script running on any page of that origin (a bug or a compromised
-  dependency in another project) can read the library's files: for an
-  unprotected library that includes `identity.key`, so it can open your
-  documents. Protect the library, or self-host it on its own origin, if that
-  matters to you.
+- OPFS belongs to the origin, not the path. A script running on any page of
+  that origin can read the library's files: for an unprotected library that
+  includes `identity.key`, so it can open your documents. The live site has
+  its origin to itself, but it was served from `maxgfr.github.io` before,
+  which the account's other GitHub Pages projects share: a library made there
+  stays there, readable by a bug or a compromised dependency of any of them.
+  [move.html](https://sealoffice.maxgfr.fr/move.html) copies it to the new
+  address and leaves the old copy where it is. Protect the library if that
+  matters to you, and give a self-hosted copy an origin of its own.
 - Clearing site data deletes the library. Make backups, and keep the recovery
-  key. On the live site, clearing data for `maxgfr.github.io` clears every
+  key. Clearing data for the old address, `maxgfr.github.io`, clears every
   project's data at once.
+- A passkey only works at the address it was made for. A library copied from
+  the old address opens with its passphrase or its recovery key; then remove
+  the passkey in Settings and add a new one.
 - A weak passphrase can be brute-forced from a copy of the library or of a
   locked document. Argon2id slows this down; it does not prevent it. A
   quantum computer does not help against the passphrase or the sealed boxes,
@@ -235,7 +240,7 @@ commit, file list, wasm hashes) and `SHA256SUMS`.
 Rebuild from the same commit and compare:
 
 ```sh
-curl -sO https://maxgfr.github.io/sealoffice/SHA256SUMS
+curl -sO https://sealoffice.maxgfr.fr/SHA256SUMS
 scripts/build.sh --release
 diff SHA256SUMS dist/SHA256SUMS
 ```
@@ -245,7 +250,7 @@ versions. The CI build attests its wasm and JavaScript files; check a
 downloaded file against that attestation with the GitHub CLI:
 
 ```sh
-curl -sO https://maxgfr.github.io/sealoffice/pkg/seal/seal_crypto_bg.wasm
+curl -sO https://sealoffice.maxgfr.fr/pkg/seal/seal_crypto_bg.wasm
 gh attestation verify seal_crypto_bg.wasm --repo maxgfr/sealoffice
 ```
 

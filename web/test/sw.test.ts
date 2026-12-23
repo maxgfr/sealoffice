@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// The service worker reads only sealoffice's own caches: the origin (maxgfr.github.io) is shared
-// by other sites, and one of them could plant a response for our URLs in a cache of its own.
+// The service worker reads only sealoffice's own caches: where the origin is shared with other
+// sites, one of them could plant a response for our URLs in a cache of its own.
 // The PDF converter's wasm is not precached; it is cached on first use once it matches SHA256SUMS.
 import { beforeAll, describe, expect, test } from 'bun:test';
 
@@ -40,7 +40,7 @@ class FakeCaches {
   }
 }
 
-const SCOPE = 'https://maxgfr.github.io/sealoffice/';
+const SCOPE = 'https://sealoffice.maxgfr.fr/';
 const CACHE = 'sealoffice-1.0.0-abc';
 const fakeCaches = new FakeCaches();
 const listeners = new Map<string, Listener>();

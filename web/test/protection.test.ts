@@ -81,6 +81,6 @@ describe('the "not protected" banner', () => {
   });
 
   test('names the address the key can be read from', () => {
-    expect(sharedOriginRisk('maxgfr.github.io')).toContain('any page served from maxgfr.github.io');
+    expect(sharedOriginRisk('sealoffice.maxgfr.fr')).toContain('any page served from sealoffice.maxgfr.fr');
   });
 });
