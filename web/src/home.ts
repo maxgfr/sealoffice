@@ -78,6 +78,8 @@ export class Home {
   private readonly newFolders = new Set<string>();
   /** The document open in the editor, and its save state. */
   private openDoc: { id: string; state: string } | null = null;
+  /** What was asked for and is on its way: the editor may still be downloading. */
+  private readonly atWork = new Set<string>();
 
   constructor(
     private readonly vault: Vault,
@@ -166,7 +168,7 @@ export class Home {
   private renderTiles(): void {
     const tiles = NEW_KINDS.map(({ kind, label }) => {
       const tile = h('button', { type: 'button', class: `tile ${kind}` }, fileIcon(kind, 44), h('span', {}, label));
-      tile.addEventListener('click', () => this.run(() => this.host.create(kind)));
+      tile.addEventListener('click', () => this.runOnce(`create ${kind}`, () => this.host.create(kind)));
       tile.disabled = !this.host.graphics;
       return tile;
     });
@@ -320,7 +322,7 @@ export class Home {
         h('span', { class: 'doc-meta muted small' }, `${formatRelative(entry.modified)} · ${formatSize(entry.size)}`)));
     openButton.title = entry.name;
     openButton.disabled = !this.host.graphics;
-    openButton.addEventListener('click', () => this.run(() => this.host.open(entry)));
+    openButton.addEventListener('click', () => this.runOnce(`open ${entry.id}`, () => this.host.open(entry)));
     const more = menuButton(icon('more'), `More actions for ${entry.name}`, () => this.menuItems(entry), 'icon-button doc-more');
     return h('li', { class: `doc-card${isOpen ? ' is-open' : ''}`, 'data-id': entry.id }, openButton, badges, more);
   }
@@ -402,5 +404,12 @@ export class Home {
 
   private run(action: () => Promise<unknown>): void {
     this.actions.run(action);
+  }
+
+  /** `run`, unless the same `what` is still at work: a double click, or a second one while nothing shows yet. */
+  private runOnce(what: string, action: () => Promise<unknown>): void {
+    if (this.atWork.has(what)) return;
+    this.atWork.add(what);
+    this.run(() => action().finally(() => this.atWork.delete(what)));
   }
 }

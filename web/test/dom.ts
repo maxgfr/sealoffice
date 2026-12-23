@@ -132,6 +132,7 @@ export class FakePage {
     activeElement: this.body,
     visibilityState: 'visible',
     createElement: (tag: string): FakeElement => new FakeElement(this, tag),
+    createElementNS: (_namespace: string, tag: string): FakeElement => new FakeElement(this, tag),
     querySelector: (selector: string): FakeElement | null => this.body.querySelector(selector),
     addEventListener: (type: string, listener: (event: Event) => void): void => this.events.addEventListener(type, listener),
     removeEventListener: (type: string, listener: (event: Event) => void): void => this.events.removeEventListener(type, listener),
