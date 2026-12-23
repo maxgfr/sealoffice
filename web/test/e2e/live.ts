@@ -108,10 +108,12 @@ async function main(): Promise<number> {
     await host.waitForTimeout(5000);
     await shot(host, 'live-03-host-back');
 
+    // Typed and left at once, before the next save.
+    await typeInEditor(host, ' at last');
     await liveBar(host).getByRole('button', { name: 'Leave' }).click();
     await waitHome(host);
     const saved = await wordText(host, WORD);
-    check.ok(saved.includes('Hello from host') && saved.includes('and guest typing on') && saved.includes('and host again'),
+    check.ok(saved.includes('Hello from host') && saved.includes('and guest typing on') && saved.includes('and host again') && saved.includes('at last'),
       `the host's library holds both people's edits (${saved})`);
     check.ok(pageErrors.length === 0, `no uncaught errors (${pageErrors.join('; ')})`);
   } finally {

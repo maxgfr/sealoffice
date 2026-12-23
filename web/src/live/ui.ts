@@ -10,7 +10,7 @@ import { installEditorHooks, openTabHandler } from '../bridge';
 import { alert, button, confirm, copyText, errorMessage, form, h } from '../ui';
 import type { Vault } from '../vault';
 import { importSessionKey } from './protocol';
-import { LiveSession, type Snapshot } from './session';
+import { LiveSession, type Snapshot, UnsentChangesError } from './session';
 import { joinTrystero } from './transport';
 
 /** The pen holder saves this often while editing. */
@@ -116,11 +116,18 @@ export async function bootLive(root: HTMLElement, deps: LiveDeps): Promise<void>
     bar.firstSnapshot = resolve;
   });
 
+  /** The last edits go out as a snapshot, and into the host's library; rejects when they could not. */
+  const sendLast = async (): Promise<void> => {
+    const result = await autosaver?.flush();
+    if (result === 'timeout' || result === 'unsavable') throw new Error('your last changes could not be sent');
+  };
+
   const session: LiveSession = new LiveSession(transport, key, {
     host: host !== null,
     name: host ? 'Host' : 'Guest',
     idleMs: AUTO_PEN_IDLE_MS,
     lastInput: () => lastInput,
+    beforeLeave: sendLast,
     // The last edits go out as a snapshot before the pen moves.
     beforeRelease: async () => {
       if (!autosaver) return;
@@ -201,9 +208,24 @@ export async function bootLive(root: HTMLElement, deps: LiveDeps): Promise<void>
     bar.showPending(false);
   };
   bar.onSaveCopy = () => saveCopy(session.latest, deps).catch(bar.reportError);
-  bar.onLeave = () => {
+  const leave = async (): Promise<void> => {
+    bar.note('Leaving…');
+    try {
+      await session.leave();
+    } catch (error) {
+      if (!(error instanceof UnsentChangesError)) throw error;
+      const sure = await confirm('Leave without your last changes?', `They were not saved: ${error.message}.`, 'Leave anyway', true);
+      if (!sure) {
+        bar.note('');
+        return;
+      }
+      await session.leave(true);
+    }
     if (host) rememberHostDoc(link.room, null);
-    session.leave().then(() => location.assign(new URL('./', location.href).href), bar.reportError);
+    location.assign(new URL('./', location.href).href);
+  };
+  bar.onLeave = () => {
+    leave().catch(bar.reportError);
   };
 
   let slow = 0;

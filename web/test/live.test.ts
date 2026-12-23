@@ -257,6 +257,29 @@ describe('live session', () => {
     expect(guest.holdsPen).toBe(false);
   });
 
+  test('leaving with the pen sends the last changes first; when they cannot go, it stays', async () => {
+    const stored: string[] = [];
+    const { hub, key, host } = await pair({ host: { snapshot: (s) => stored.push(text(s.bytes)) } });
+    let refused = true;
+    const other: LiveSession = new LiveSession(hub.join(), key, {
+      host: false, name: 'Other',
+      beforeLeave: async () => {
+        if (refused) throw new Error('storage is full');
+        await other.publish({ name: 'a.docx', bytes: bytes('typed just before Leave') });
+      },
+    });
+    await settle();
+    await host.grantPen(other.selfId);
+    await settle();
+    await expect(other.leave()).rejects.toThrow('storage is full');
+    await host.publish({ name: 'a.docx', bytes: bytes('x') }).catch(() => undefined); // the pen has not moved
+    expect(other.holdsPen).toBe(true);
+    refused = false;
+    await other.leave();
+    await settle();
+    expect(stored).toEqual(['typed just before Leave']);
+  });
+
   test('a holder that does not answer loses the pen after the timeout', async () => {
     const { host, guest } = await pair({
       releaseTimeoutMs: 30,

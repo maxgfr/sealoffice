@@ -35,6 +35,9 @@ export interface SessionEvents {
   error?(error: unknown): void;
 }
 
+/** The pen holder's last changes did not reach the others. */
+export class UnsentChangesError extends Error {}
+
 export class LiveSession {
   private readonly order = new SnapshotOrder();
   private readonly names = new Map<string, string>();
@@ -59,6 +62,8 @@ export class LiveSession {
       events?: SessionEvents;
       /** Before giving up the pen: save, so the last changes go out as a snapshot. */
       beforeRelease?: () => Promise<void>;
+      /** Before leaving with the pen: the same, but rejects when the last changes could not go out. */
+      beforeLeave?: () => Promise<void>;
       /** How long the host waits for a holder that does not answer (left, disconnected). */
       releaseTimeoutMs?: number;
       /** Typing takes the pen from a holder that has not typed for this long. */
@@ -239,7 +244,17 @@ export class LiveSession {
     this.editor.open_bytes(held.name, held.bytes);
   }
 
-  async leave(): Promise<void> {
+  /**
+   * Leaves the session. The pen holder's last changes go out first; when they
+   * cannot, this rejects with an UnsentChangesError and the session goes on,
+   * unless `drop` is true.
+   */
+  async leave(drop = false): Promise<void> {
+    if (this.holdsPen && !drop) {
+      await this.options.beforeLeave?.().catch((error: unknown) => {
+        throw new UnsentChangesError(error instanceof Error ? error.message : String(error), { cause: error });
+      });
+    }
     await this.transport.leave();
   }
 
