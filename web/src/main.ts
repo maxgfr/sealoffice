@@ -7,6 +7,7 @@ import { Bridge, focusEditor } from './bridge';
 import { loadCrypto, type SealCrypto } from './crypto';
 import { DocActions, hostLive, withExtension } from './docactions';
 import { assetBase, type BlankKind, loadEditor, type EditorModule } from './editor';
+import { rescueButton } from './exporter';
 import { Autosaver } from './autosave';
 import { Home, NEW_KINDS } from './home';
 import { extension } from './importer';
@@ -183,7 +184,9 @@ async function openVault(root: HTMLElement): Promise<{ vault: Vault; seal: SealC
   const vault = new Vault(new OpfsStore(), seal);
   guard.setYieldHandler(async () => {
     markYielded();
-    await handOver(vault);
+    const handed = await handOver(vault);
+    if (!handed) takeYielded();
+    return handed;
   });
   const state = await vault.state();
   if (state === 'none') {
@@ -257,7 +260,9 @@ async function boot(root: HTMLElement): Promise<void> {
     open: (entry) => openEntry(entry),
     settings: () => settingsDialog(vault, actions, { changed }),
     about: showAbout,
-    lockLibrary: () => lockNow(vault),
+    lockLibrary: async () => {
+      await lockNow(vault);
+    },
     protect: async () => {
       if (await protectDialog(vault, actions.diskLinks)) changed();
     },
@@ -270,7 +275,9 @@ async function boot(root: HTMLElement): Promise<void> {
     },
     currentName: () => bridge.currentName,
     rename: (entry, name) => renameOpen(entry, name),
-    lockLibrary: () => lockNow(vault),
+    lockLibrary: async () => {
+      await lockNow(vault);
+    },
     about: showAbout,
   });
   if (status) home.showStatus(status.el);
@@ -315,6 +322,7 @@ async function boot(root: HTMLElement): Promise<void> {
         autosaver,
         currentId: () => bridge.current,
         editing: () => (document.body.classList.contains('at-home') ? null : bridge.current),
+        unsaved: () => bridge.unsaved,
         open: (opened) => {
           bridge.track(opened);
           editor.open_bytes(opened.name, opened.bytes);
@@ -381,15 +389,22 @@ function startAutosave(editor: EditorModule, bridge: Bridge, appbar: AppBar): Au
   let failure: string | null = null;
   const report = (error: unknown): void => {
     console.error('automatic save failed:', error);
+    const first = failure === null;
     failure = errorMessage(error);
     showState();
+    // Once until a save gets through: the next tries only keep the app bar saying "Not saved".
+    if (first) {
+      void alert('This document is not saved',
+        `Your latest changes are only in this page: ${failure.replace(/\.$/, '')}. sealoffice tries again every 30 seconds. ` +
+        'If storage is full, delete documents you no longer need, or free some space on this device.', undefined, rescueButton(bridge.unsaved));
+    }
   };
   const showState = (): void => {
     if (!autosaver.dirty && !bridge.saving) failure = null;
     appbar.showState(saveStateText(autosaver, bridge, failure), failure ?? '');
   };
   autosaver.start(report);
-  setSaveBeforeLock(() => bridge.saveAll(autosaver));
+  setSaveBeforeLock(() => bridge.saveAll(autosaver), () => bridge.unsaved);
   // ⌘S failures are shown by the editor itself; this only refreshes the state.
   bridge.saved.subscribe(showState);
   window.setInterval(showState, 1000);

@@ -7,8 +7,10 @@ import type { Autosaver } from './autosave';
 import { createBackup, openBackup, restoreBackup } from './backup';
 import { type DiskLinks, pickEncryptedFile, pickSaveTarget } from './diskfile';
 import { ENCRYPTED_EXTENSION, type SealCrypto } from './crypto';
-import { canOfficeProtect, download, downloadPdf, exportDocument, type ExportFormat } from './exporter';
-import { decryptFile, extension, importFile, isDocumentName, withoutEncryptedExtension, type AskSecret } from './importer';
+import { canOfficeProtect, download, downloadPdf, exportDocument, type ExportFormat, rescueButton } from './exporter';
+import {
+  decryptFile, extension, importFile, isDocumentName, type NamedBytes, withoutEncryptedExtension, type AskSecret,
+} from './importer';
 import { newSessionSecrets } from './live/protocol';
 import { canPdf, isAbort } from './pdf';
 import { MAX_LINK_LENGTH, openShare, randomKey, shareFile, shareFragment, type SharedLink } from './share';
@@ -25,6 +27,8 @@ export interface EditorSession {
   currentId(): string | null;
   /** The id of the document on screen in the editor; null at Home. */
   editing(): string | null;
+  /** The editor's document, while its last save did not reach the library. */
+  unsaved(): NamedBytes | null;
   /** Replaces the editor's document (save it first). */
   open(doc: OpenDoc): void;
 }
@@ -86,7 +90,8 @@ export class DocActions {
       (error: unknown) => `Saving the open document failed: ${errorMessage(error)}`,
     );
     if (!problem) return true;
-    return confirm(`${action} anyway?`, `${problem} Its latest changes are not in the library.`, `${action} anyway`, true);
+    return confirm(`${action} anyway?`, `${problem} Its latest changes are not in the library.`, `${action} anyway`, true,
+      rescueButton(this.session.unsaved()));
   }
 
   /**

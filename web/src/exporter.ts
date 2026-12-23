@@ -3,7 +3,7 @@
 import { ENCRYPTED_EXTENSION, type SealCrypto } from './crypto';
 import type { NamedBytes } from './importer';
 import { canPdf, toPdf } from './pdf';
-import { busy } from './ui';
+import { busy, button } from './ui';
 
 export type ExportFormat = 'encrypted' | 'office' | 'plain' | 'pdf';
 
@@ -46,6 +46,11 @@ export function canOfficeProtect(name: string): boolean {
 export async function downloadPdf(doc: NamedBytes): Promise<void> {
   const file = await busy('Making the PDF…', 'A long document can take a few seconds. The first export also downloads the converter (about 18 MB).', (signal) => toPdf(doc, signal), true);
   download(file, 'application/pdf');
+}
+
+/** What a dialog about a document that was not saved offers: the document itself, as a file; null without one. */
+export function rescueButton(file: NamedBytes | null): HTMLButtonElement | null {
+  return file && button('Download it, not encrypted', () => download(file));
 }
 
 export function download(file: NamedBytes, type = 'application/octet-stream'): void {

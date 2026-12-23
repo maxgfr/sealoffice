@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Lock screen of a protected library, auto-lock and the key management dialogs.
-import { download } from './exporter';
+import { download, rescueButton } from './exporter';
+import type { NamedBytes } from './importer';
 import type { FlushResult } from './autosave';
 import { prfSupported, unlockWithPasskey } from './passkey';
 import { createLibrary, MIN_PASSPHRASE, sharedOriginRisk } from './protection';
-import { button, closeAfter, confirm, errorMessage, form, h, modal } from './ui';
+import { alert, button, closeAfter, confirm, errorMessage, form, h, modal } from './ui';
 import { RECOVERY_KEY_PREFIX, recoveryKeyFile, type Vault } from './vault';
 
 export { MIN_PASSPHRASE };
@@ -277,11 +278,13 @@ export async function persistStorage(): Promise<void> {
 }
 
 let saveBeforeLock: (() => Promise<FlushResult>) | null = null;
+let unsavedDoc: () => NamedBytes | null = () => null;
 let leaving = false;
 
-/** Saves the open document before every lock (the autosaver's flush). */
-export function setSaveBeforeLock(flush: () => Promise<FlushResult>): void {
+/** Saves the open document before every lock (the autosaver's flush); `unsaved` is that document when it could not be. */
+export function setSaveBeforeLock(flush: () => Promise<FlushResult>, unsaved: () => NamedBytes | null = () => null): void {
   saveBeforeLock = flush;
+  unsavedDoc = unsaved;
 }
 
 /** True once the page is reloading on purpose, so no "leave page?" prompt is due. */
@@ -325,18 +328,36 @@ function lockFree(limitMs: number): Promise<void> {
   });
 }
 
-/** Another tab asked for the library: saves and locks, without a question nobody would see. */
-export async function handOver(vault: Vault): Promise<void> {
+/** Whether the dialog `handOver` leaves in this tab is still open: asked again, one is enough. */
+let keptNotice = false;
+
+/**
+ * Another tab asked for the library: saves and locks, without a question nobody
+ * would see. False when the open document could not be saved: the library stays
+ * here with its changes, and this tab says why.
+ */
+export async function handOver(vault: Vault): Promise<boolean> {
   await lockFree(HANDOVER_HELD_MS);
-  await lockNow(vault, false);
+  const problem = await lockNow(vault, false);
+  if (problem === null) return true;
+  if (!keptNotice) {
+    keptNotice = true;
+    void alert('The library stays in this tab',
+      `Another tab asked for it, but the open document has changes that are not in the library. ${problem} ` +
+      'Save it here first, or close this tab to drop them.', undefined, rescueButton(unsavedDoc())).finally(() => {
+      keptNotice = false;
+    });
+  }
+  return false;
 }
 
 /**
  * Saves the open document, then frees the key and reloads, so nothing
  * decrypted survives in the page. When the save cannot happen, `interactive`
- * asks before dropping the changes; otherwise they are dropped.
+ * asks before dropping the changes; otherwise nothing is locked. Resolves to
+ * null once locked, else to why the document was not saved.
  */
-export async function lockNow(vault: Vault, interactive = true): Promise<void> {
+export async function lockNow(vault: Vault, interactive = true): Promise<string | null> {
   if (saveBeforeLock) {
     const problem = await saveBeforeLock().then(
       (result) => (result === 'unsavable'
@@ -346,7 +367,9 @@ export async function lockNow(vault: Vault, interactive = true): Promise<void> {
     );
     if (problem) {
       console.warn(problem);
-      if (interactive && !(await confirm('Lock without saving?', `${problem} Unsaved changes will be lost.`, 'Lock anyway', true))) return;
+      if (!interactive) return problem;
+      const sure = await confirm('Lock without saving?', `${problem} Unsaved changes will be lost.`, 'Lock anyway', true, rescueButton(unsavedDoc()));
+      if (!sure) return problem;
     }
   }
   leaving = true;
@@ -355,6 +378,7 @@ export async function lockNow(vault: Vault, interactive = true): Promise<void> {
   } finally {
     location.reload();
   }
+  return null;
 }
 
 export function idleMinutes(): number {

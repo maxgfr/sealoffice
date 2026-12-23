@@ -195,10 +195,11 @@ export function form(options: {
   }, null);
 }
 
-export function confirm(title: string, text: string, ok: string, danger = false): Promise<boolean> {
+/** Asks before `ok`; `extra` is one more button, which leaves the question open. */
+export function confirm(title: string, text: string, ok: string, danger = false, extra: HTMLElement | null = null): Promise<boolean> {
   return modal(title, (close, body) => {
     const okButton = button(ok, () => close(true), danger ? 'danger' : 'primary');
-    body.append(h('p', {}, text), h('div', { class: 'actions' }, button('Cancel', () => close(false)), okButton));
+    body.append(h('p', {}, text), h('div', { class: 'actions' }, extra, button('Cancel', () => close(false)), okButton));
     queueMicrotask(() => okButton.focus());
   }, false);
 }
@@ -240,11 +241,14 @@ export function closeAfter(el: HTMLButtonElement, work: () => Promise<void>, clo
   void done.catch(() => undefined).then(() => close(done));
 }
 
-/** Shows `text`; with `done`, OK is the only way out, and runs it before the dialog closes. */
-export async function alert(title: string, text: string, done?: () => Promise<void>): Promise<void> {
+/**
+ * Shows `text`; with `done`, OK is the only way out, and runs it before the
+ * dialog closes. `extra` is one more button beside OK.
+ */
+export async function alert(title: string, text: string, done?: () => Promise<void>, extra: HTMLElement | null = null): Promise<void> {
   await modal<Promise<void> | undefined>(title, (close, body) => {
     const ok = button('OK', () => (done ? closeAfter(ok, done, close) : close(undefined)), 'primary');
-    body.append(h('p', {}, text), h('div', { class: 'actions' }, ok));
+    body.append(h('p', {}, text), h('div', { class: 'actions' }, extra, ok));
     queueMicrotask(() => ok.focus());
   }, undefined, done === undefined);
 }

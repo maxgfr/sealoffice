@@ -110,6 +110,7 @@ export class Bridge {
   private linked: Promise<unknown> = Promise.resolve();
   private name = '';
   private writing = 0;
+  private notStored: PickedFile | null = null;
 
   /**
    * `pick` answers the editor's File > Open (null: nothing to open); `openTab`
@@ -149,6 +150,14 @@ export class Bridge {
     return this.writing > 0;
   }
 
+  /**
+   * The editor's document as its last save handed it over, while the library
+   * does not have it (storage full, for one): there is no other copy.
+   */
+  get unsaved(): PickedFile | null {
+    return this.notStored;
+  }
+
   install(): void {
     window.ibisOfficePickFile = () => this.pick();
     window.ibisOfficeSaveFile = editorSaveHandler((name, bytes, saveAs) => this.save(name, bytes, saveAs));
@@ -184,12 +193,16 @@ export class Bridge {
   track(doc: OpenDoc): void {
     this.tracker.opened(doc);
     this.name = doc.name;
+    this.notStored = null;
   }
 
   private async save(name: string, bytes: Uint8Array, saveAs: boolean): Promise<string | null> {
     this.writing++;
+    const handed = { name, bytes };
+    this.notStored = handed;
     try {
       const stored = await this.tracker.save(name, bytes, saveAs);
+      if (this.notStored === handed) this.notStored = null;
       if (stored !== null) this.name = stored;
       const id = this.tracker.currentId;
       if (stored !== null && id !== null && this.afterSave) {

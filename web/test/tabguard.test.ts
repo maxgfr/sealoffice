@@ -113,6 +113,28 @@ describe('tab guard', () => {
     expect(second.active).toBe(true);
   });
 
+  test('a tab that cannot save keeps the lock, and the tab that asked is told', async () => {
+    const locks = new FakeLocks();
+    const hub = new FakeHub();
+    const first = new TabGuard(locks, hub.channel());
+    const second = new TabGuard(locks, hub.channel());
+    let saves = false;
+    first.setYieldHandler(async () => saves);
+    await first.acquire();
+    const answer = await Promise.race([
+      second.takeOver().then(() => 'taken', (error: Error) => error.message),
+      new Promise<string>((resolve) => setTimeout(() => resolve('no answer'), 100)),
+    ]);
+    expect(answer).toContain('could not save');
+    expect(first.active).toBe(true);
+    expect(second.active).toBe(false);
+    // Asked again once it can save, it hands over.
+    saves = true;
+    await second.takeOver();
+    expect(first.active).toBe(false);
+    expect(second.active).toBe(true);
+  });
+
   test('a tab without the lock ignores takeover messages', async () => {
     const locks = new FakeLocks();
     const hub = new FakeHub();
