@@ -13,6 +13,8 @@ import { minimalDocx } from '../ooxml';
 import { Check, DIST, cardMenu, dialog, launch, serve, startUnprotected } from './lib';
 
 const PDF_WASM = '/pkg/pdf/seal_pdf_bg.wasm';
+/** What the worker leaves to the network: icons and art until used, the pages and files for search engines always. */
+const NOT_PRECACHED = /^(?:assets\/.+|about\/.+|robots\.txt|sitemap\.xml|og\.png)$/;
 
 interface Info {
   version: string;
@@ -98,9 +100,10 @@ async function main(): Promise<number> {
     const cached = ok.caches[name] ?? [];
     const wanted = ['/', '/main.js', '/live.html', '/pkg/editor/ibis_office_app.js', '/pkg/editor/ibis_office_app_bg.wasm',
       '/pkg/pdf/seal_pdf.js', '/pdf-worker.js', '/SHA256SUMS'];
-    check.ok(wanted.every((p) => cached.includes(p)) && cached.length >= info.files.filter((f) => !f.startsWith('assets/')).length,
+    check.ok(wanted.every((p) => cached.includes(p)) && cached.length >= info.files.filter((f) => !NOT_PRECACHED.test(f)).length,
       `the deploy is cached under ${name} (${cached.length} files; caches: ${Object.keys(ok.caches).join(', ')})`);
     check.ok(!cached.includes(PDF_WASM), 'the PDF converter\'s wasm is not precached');
+    check.ok(!cached.some((p) => p.startsWith('/about/')), 'the pages that explain the app are not precached');
 
     // The first PDF export downloads the wasm; the worker checks it, then caches it.
     const first = await exportPdf(browser);

@@ -4,6 +4,7 @@
 // files of the previous one for a while); assets/** (icons, art borders) are cached on first use.
 // The PDF converter's wasm (18 MB compressed) is not precached: it is fetched on the first PDF
 // export and cached only once it matches this deploy's SHA256SUMS, kept in the cache at install.
+// What describes the site to visitors and search engines (about/, the sitemap…) is left to the network.
 // The previous deploy's cache stays until the next one, for pages still running it.
 
 interface ExtendableEvent extends Event {
@@ -39,6 +40,8 @@ const SUMS = 'SHA256SUMS';
 const ASSETS = 'assets/';
 /** Fetched on first use, then cached once checked against this deploy's SHA256SUMS. */
 const ON_DEMAND = 'pkg/pdf/seal_pdf_bg.wasm';
+/** Not part of the app: never cached, so always answered by the network. */
+const APART = /^(?:about\/.+|robots\.txt|sitemap\.xml|og\.png)$/;
 
 const resolve = (path: string): string => new URL(path, scope.registration.scope).href;
 
@@ -109,7 +112,7 @@ scope.addEventListener('install', (event) => {
     const commit = typeof info.commit === 'string' ? info.commit : '';
     if (build && !commit.startsWith(build)) throw new Error(`${BUILD_INFO} is from another deploy (${commit}, not ${build})`);
     const files = Array.isArray(info.files)
-      ? info.files.filter((f): f is string => typeof f === 'string' && !f.startsWith(ASSETS) && f !== ON_DEMAND)
+      ? info.files.filter((f): f is string => typeof f === 'string' && !f.startsWith(ASSETS) && f !== ON_DEMAND && !APART.test(f))
       : [];
     const sumsResponse = await fresh(SUMS);
     if (!sumsResponse.ok) throw new Error(`${SUMS}: HTTP ${sumsResponse.status}`);

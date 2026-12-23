@@ -103,9 +103,9 @@ describe('service worker', () => {
   };
 
   test('installs without the PDF wasm, keeping SHA256SUMS to check it later', async () => {
-    served.set(`${SCOPE}build-info.json`, JSON.stringify({ commit: 'abcdef', files: ['main.js', 'pkg/pdf/seal_pdf_bg.wasm', 'assets/a.svg'] }));
+    served.set(`${SCOPE}build-info.json`, JSON.stringify({ commit: 'abcdef', files: ['about/index.html', 'main.js', 'og.png', 'pkg/pdf/seal_pdf_bg.wasm', 'assets/a.svg'] }));
     served.set(`${SCOPE}SHA256SUMS`, `${await hex('index')}  index.html\n${await hex('main')}  main.js\n${await hex('wasm')}  pkg/pdf/seal_pdf_bg.wasm\n`);
-    for (const [path, body] of [['', 'index'], ['main.js', 'main'], ['pkg/pdf/seal_pdf_bg.wasm', 'wasm']]) served.set(`${SCOPE}${path}`, body ?? '');
+    for (const [path, body] of [['', 'index'], ['about/index.html', 'about'], ['main.js', 'main'], ['og.png', 'card'], ['pkg/pdf/seal_pdf_bg.wasm', 'wasm']]) served.set(`${SCOPE}${path}`, body ?? '');
     network = serving;
     let installing: Promise<unknown> | undefined;
     listeners.get('install')?.({ request: new Request(SCOPE), respondWith: () => {}, waitUntil: (p) => { installing = p; } });
@@ -114,6 +114,9 @@ describe('service worker', () => {
     expect(cached).toContain(`${SCOPE}main.js`);
     expect(cached).toContain(`${SCOPE}SHA256SUMS`);
     expect(cached).not.toContain(WASM);
+    // Pages and files for visitors and search engines are left to the network.
+    expect(cached).not.toContain(`${SCOPE}about/index.html`);
+    expect(cached).not.toContain(`${SCOPE}og.png`);
   });
 
   test('refuses a PDF wasm that is not this deploy\'s, and caches nothing', async () => {

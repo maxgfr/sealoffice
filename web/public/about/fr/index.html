@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Modifier Word, Excel et PowerPoint sans compte : sealoffice</title>
+<meta name="description" content="Ce que sealoffice fait de vos fichiers Word, Excel et PowerPoint, où ils sont gardés, comment marchent le chiffrement et le partage, et ce qu’il ne sait pas faire.">
+<link rel="canonical" href="https://sealoffice.maxgfr.fr/about/fr/">
+<link rel="alternate" hreflang="en" href="https://sealoffice.maxgfr.fr/about/">
+<link rel="alternate" hreflang="fr" href="https://sealoffice.maxgfr.fr/about/fr/">
+<link rel="alternate" hreflang="x-default" href="https://sealoffice.maxgfr.fr/about/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="sealoffice">
+<meta property="og:title" content="Modifier Word, Excel et PowerPoint sans compte : sealoffice">
+<meta property="og:description" content="Ce que sealoffice fait de vos fichiers Word, Excel et PowerPoint, où ils sont gardés, comment marchent le chiffrement et le partage, et ce qu’il ne sait pas faire.">
+<meta property="og:url" content="https://sealoffice.maxgfr.fr/about/fr/">
+<meta property="og:image" content="https://sealoffice.maxgfr.fr/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="fr_FR">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"sealoffice","url":"https://sealoffice.maxgfr.fr/","description":"Ce que sealoffice fait de vos fichiers Word, Excel et PowerPoint, où ils sont gardés, comment marchent le chiffrement et le partage, et ce qu’il ne sait pas faire.","image":"https://sealoffice.maxgfr.fr/og.png","applicationCategory":"BusinessApplication","operatingSystem":"Any","inLanguage":["en"],"isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"sameAs":"https://github.com/maxgfr/sealoffice","author":{"@type":"Person","name":"Maxime Golfier","url":"https://maxgfr.fr/"}}</script>
+<link rel="icon" href="../../icon.svg">
+<style>
+:root{color-scheme:light dark;--accent:#2456c7;--bg:#fff;--fg:#17181c;--soft:#5a5d66;--line:#e3e4e8}
+@media (prefers-color-scheme:dark){:root{--accent:color-mix(in oklab,#2456c7 45%,#fff);--bg:#121317;--fg:#eceded;--soft:#a5a8b1;--line:#2b2d34}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:1.0625rem/1.6 system-ui,sans-serif}
+main,header,footer{max-width:42rem;margin:0 auto;padding:0 1.25rem}header{display:flex;align-items:center;gap:.75rem;padding-top:2rem}
+header img{width:2.5rem;height:2.5rem;border-radius:.5rem}header a.name{color:inherit;font-weight:600;text-decoration:none}header a.lang{margin-left:auto}
+h1{font-size:clamp(1.75rem,1.3rem + 2vw,2.5rem);line-height:1.15;letter-spacing:-.02em;margin:2.5rem 0 1rem;text-wrap:balance}
+h2{font-size:1.25rem;line-height:1.3;margin:2.5rem 0 .5rem}h3{font-size:1.0625rem;margin:1.25rem 0 .25rem}p{margin:.5rem 0;text-wrap:pretty}ul{padding-left:1.25rem}li{margin:.25rem 0}
+a{color:var(--accent);text-underline-offset:.2em}a:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:.25rem}
+a.open{display:inline-block;margin:1.25rem 0;padding:.75rem 1.25rem;border-radius:.625rem;background:var(--accent);color:var(--bg);font-weight:600;text-decoration:none}
+footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px solid var(--line);color:var(--soft)}
+</style>
+</head>
+<body>
+<header><img src="../../icon.svg" alt="" width="40" height="40"><a class="name" href="../../">sealoffice</a><a class="lang" hreflang="en" lang="en" href="../">In English</a></header>
+<main>
+<h1>Une suite bureautique dont les fichiers restent chez vous</h1>
+<p>sealoffice ouvre, modifie et enregistre des fichiers .docx, .xlsx et .pptx dans votre navigateur. Il n’y a pas de compte, et vos documents ne sont pas envoyés ailleurs pour être ouverts : l’éditeur est téléchargé une fois, puis il tourne sur votre ordinateur, même sans connexion.</p>
+<p>C’est pratique pour un contrat à corriger, un budget ou une présentation que vous préférez ne pas laisser sur un espace en ligne. Vous enregistrez toujours un fichier Office ordinaire, que vous pouvez télécharger et envoyer.</p>
+<p><a class="open" href="../../">Ouvrir sealoffice</a></p>
+<h2>Travailler sur des documents</h2>
+<ul>
+<li>Créez un document ou ouvrez-en un, y compris un fichier Office protégé par un mot de passe.</li>
+<li>Depuis l’accueil, cherchez, triez et rangez les documents dans des dossiers.</li>
+<li>Le travail est enregistré au fur et à mesure, et dix versions précédentes de chaque document sont gardées.</li>
+<li>Exportez en PDF. Le convertisseur, environ 18 Mo, est téléchargé la première fois et tourne dans la page.</li>
+<li>Dans Chrome ou Edge, liez un document à un fichier chiffré de votre disque, réécrit à chaque enregistrement.</li>
+</ul>
+<h2>Le chiffrement</h2>
+<p>Au premier lancement, vous choisissez une phrase secrète qui protège toute la bibliothèque, et vous recevez une clé de secours à ranger en lieu sûr. Un document peut aussi avoir sa propre phrase secrète, sans aucun moyen de la récupérer. Vous pouvez commencer sans protection, après un avertissement : toute personne qui utilise votre navigateur peut alors ouvrir les documents.</p>
+<p>Les clés combinent ML-KEM-1024, une norme conçue pour résister aux ordinateurs quantiques, et la courbe classique P-384. La bibliothèque cryptographique utilisée n’a pas été auditée par un tiers.</p>
+<h2>Partager et travailler à plusieurs</h2>
+<p>Vous pouvez envoyer un document sous forme de lien chiffré qui le contient, ou de fichier chiffré quand il est trop gros pour un lien.</p>
+<p>Une session en direct permet à plusieurs personnes de suivre le même document. Une seule écrit à la fois, et une autre peut prendre la main après une pause de cinq secondes. Le document passe directement d’un navigateur à l’autre, chiffré. Des relais publics servent à se trouver, et les participants voient l’adresse IP des autres.</p>
+<h2>Limites</h2>
+<ul>
+<li>Les documents sont gardés dans ce navigateur seulement. Effacer les données du site les supprime. Faites donc des sauvegardes : toute la bibliothèque tient dans un fichier.</li>
+<li>Si vous perdez la phrase secrète et la clé de secours, personne ne peut ouvrir la bibliothèque.</li>
+<li>L’impression n’existe pas. Exportez un PDF et imprimez-le, en sachant que sa mise en page peut différer un peu de l’écran.</li>
+<li>L’éditeur a besoin de WebGPU ou de WebGL2. Sans eux, vous pouvez encore importer, exporter et sauvegarder.</li>
+<li>Les sessions en direct échouent entre certains réseaux, car aucun serveur ne relaie le document.</li>
+</ul>
+<h2>Questions</h2>
+<h3>Microsoft Office peut-il ouvrir les fichiers ?</h3>
+<p>Oui. Vous téléchargez des fichiers .docx, .xlsx ou .pptx, protégés par un mot de passe si vous le souhaitez. LibreOffice les ouvre aussi.</p>
+<h3>Vais-je retrouver mes documents sur un autre ordinateur ?</h3>
+<p>Pas automatiquement. Transportez-les avec une sauvegarde, un fichier chiffré ou un lien de partage.</p>
+<h3>Des données partent-elles sur le réseau ?</h3>
+<p>La page ne contacte que son propre site, pour charger l’application. Une session en direct fait exception : elle se connecte à des relais et aux personnes invitées.</p>
+<h3>Qui fait l’éditeur ?</h3>
+<p>L’éditeur de documents est ibisOffice, de la société ibis inc., avec des modifications. sealoffice est un projet distinct, sans lien avec cette société.</p>
+<h3>Est-ce gratuit ?</h3>
+<p>Oui, c’est un logiciel libre sous licence AGPL-3.0. L’interface est en anglais.</p>
+</main>
+<footer>
+<p><a href="https://github.com/maxgfr/sealoffice">Code source sur GitHub</a>. Fait par <a href="https://maxgfr.fr/">Maxime Golfier</a>.</p>
+<p>Autres apps : <a href="https://nubes.maxgfr.fr/">nubes</a>, <a href="https://pdfvault.maxgfr.fr/">pdfvault</a>, <a href="https://nook.maxgfr.fr/">Nook</a>.</p>
+</footer>
+</body>
+</html>

@@ -13,6 +13,15 @@ test('the pages have a description and an icon that exists', async () => {
   }
 });
 
+test('the home page has one address, says it once, and links to the pages that explain the app', async () => {
+  const html = await read('index.html');
+  expect(html.match(/<link rel="canonical" href="[^"]*" \/>/g)).toEqual(['<link rel="canonical" href="https://sealoffice.maxgfr.fr/" />']);
+  const data = /<script type="application\/ld\+json">([^<]*)<\/script>/.exec(html)?.[1] ?? '';
+  expect(JSON.parse(data)).toMatchObject({ '@type': 'WebApplication', url: 'https://sealoffice.maxgfr.fr/' });
+  expect(html).toContain('<a href="./about/">');
+  for (const page of ['about/index.html', 'about/fr/index.html']) expect(await read(`public/${page}`)).toContain('<h1>');
+});
+
 test('the installed app is the whole site, whatever page it was installed from', async () => {
   expect(await read('index.html')).toContain('<link rel="manifest" href="./manifest.webmanifest" />');
   const manifest = JSON.parse(await read('public/manifest.webmanifest')) as Record<string, unknown>;

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>How sealoffice edits Office files in the browser</title>
+<meta name="description" content="What sealoffice does with your Word, Excel and PowerPoint files, where they are kept, how encryption, sharing and live editing work, and what it cannot do.">
+<link rel="canonical" href="https://sealoffice.maxgfr.fr/about/">
+<link rel="alternate" hreflang="en" href="https://sealoffice.maxgfr.fr/about/">
+<link rel="alternate" hreflang="fr" href="https://sealoffice.maxgfr.fr/about/fr/">
+<link rel="alternate" hreflang="x-default" href="https://sealoffice.maxgfr.fr/about/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="sealoffice">
+<meta property="og:title" content="How sealoffice edits Office files in the browser">
+<meta property="og:description" content="What sealoffice does with your Word, Excel and PowerPoint files, where they are kept, how encryption, sharing and live editing work, and what it cannot do.">
+<meta property="og:url" content="https://sealoffice.maxgfr.fr/about/">
+<meta property="og:image" content="https://sealoffice.maxgfr.fr/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"sealoffice","url":"https://sealoffice.maxgfr.fr/","description":"What sealoffice does with your Word, Excel and PowerPoint files, where they are kept, how encryption, sharing and live editing work, and what it cannot do.","image":"https://sealoffice.maxgfr.fr/og.png","applicationCategory":"BusinessApplication","operatingSystem":"Any","inLanguage":["en"],"isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"sameAs":"https://github.com/maxgfr/sealoffice","author":{"@type":"Person","name":"Maxime Golfier","url":"https://maxgfr.fr/"}}</script>
+<link rel="icon" href="../icon.svg">
+<style>
+:root{color-scheme:light dark;--accent:#2456c7;--bg:#fff;--fg:#17181c;--soft:#5a5d66;--line:#e3e4e8}
+@media (prefers-color-scheme:dark){:root{--accent:color-mix(in oklab,#2456c7 45%,#fff);--bg:#121317;--fg:#eceded;--soft:#a5a8b1;--line:#2b2d34}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:1.0625rem/1.6 system-ui,sans-serif}
+main,header,footer{max-width:42rem;margin:0 auto;padding:0 1.25rem}header{display:flex;align-items:center;gap:.75rem;padding-top:2rem}
+header img{width:2.5rem;height:2.5rem;border-radius:.5rem}header a.name{color:inherit;font-weight:600;text-decoration:none}header a.lang{margin-left:auto}
+h1{font-size:clamp(1.75rem,1.3rem + 2vw,2.5rem);line-height:1.15;letter-spacing:-.02em;margin:2.5rem 0 1rem;text-wrap:balance}
+h2{font-size:1.25rem;line-height:1.3;margin:2.5rem 0 .5rem}h3{font-size:1.0625rem;margin:1.25rem 0 .25rem}p{margin:.5rem 0;text-wrap:pretty}ul{padding-left:1.25rem}li{margin:.25rem 0}
+a{color:var(--accent);text-underline-offset:.2em}a:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:.25rem}
+a.open{display:inline-block;margin:1.25rem 0;padding:.75rem 1.25rem;border-radius:.625rem;background:var(--accent);color:var(--bg);font-weight:600;text-decoration:none}
+footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px solid var(--line);color:var(--soft)}
+</style>
+</head>
+<body>
+<header><img src="../icon.svg" alt="" width="40" height="40"><a class="name" href="../">sealoffice</a><a class="lang" hreflang="fr" lang="fr" href="fr/">En français</a></header>
+<main>
+<h1>An office suite whose files stay with you</h1>
+<p>sealoffice opens, edits and saves .docx, .xlsx and .pptx files in your browser. There is no account, and your documents are not uploaded to be opened: the editor itself is downloaded once and then runs on your computer, even without a connection.</p>
+<p>It suits a contract to correct, a budget, or a presentation you would rather not leave in an online drive. What you save is still an ordinary Office file that you can download and send.</p>
+<p><a class="open" href="../">Open sealoffice</a></p>
+<h2>Working on documents</h2>
+<ul>
+<li>Start a new document, or open one you have, including Office files protected by a password.</li>
+<li>Search, sort and put documents in folders from the home screen.</li>
+<li>Work is saved as you go, and ten earlier versions of each document are kept.</li>
+<li>Export to PDF. The converter, about 18 MB, is downloaded the first time and runs in the page.</li>
+<li>In Chrome or Edge, link a document to an encrypted file on your disk that is rewritten at each save.</li>
+</ul>
+<h2>Encryption</h2>
+<p>On the first launch you choose a passphrase that protects the whole library, and you receive a recovery key to store somewhere safe. A single document can also have its own passphrase, with no way to recover it. You may start without protection, after a warning: anyone who uses your browser can then open the documents.</p>
+<p>The keys combine ML-KEM-1024, a standard designed to resist quantum computers, with the classical curve P-384. The cryptographic library behind it has not been audited independently.</p>
+<h2>Sharing and editing together</h2>
+<p>You can send a document as an encrypted link that contains it, or as an encrypted file when it is too large for a link.</p>
+<p>A live session lets several people follow the same document. One person edits at a time, and another can take over after a pause of five seconds. The document passes directly between the browsers, encrypted. Public relays are used to find each other, and the participants see one another’s IP address.</p>
+<h2>Limits</h2>
+<ul>
+<li>Documents are stored in this browser only. Clearing its site data deletes them, so make backups: the whole library fits in one file.</li>
+<li>If you lose both the passphrase and the recovery key, nobody can open the library.</li>
+<li>There is no printing. Export a PDF and print that, knowing that its layout can differ slightly from the screen.</li>
+<li>The editor needs WebGPU or WebGL2. Without them you can still import, export and back up.</li>
+<li>Live sessions fail for some pairs of networks, because there is no relay server for the document itself.</li>
+</ul>
+<h2>Questions</h2>
+<h3>Can Microsoft Office open the files?</h3>
+<p>Yes. You download .docx, .xlsx or .pptx files, protected by a password if you want. LibreOffice opens them too.</p>
+<h3>Will I find my documents on another computer?</h3>
+<p>Not automatically. Move them with a backup, an encrypted file or a share link.</p>
+<h3>Does it send anything over the network?</h3>
+<p>The page only contacts its own site, to load the application. A live session is the exception: it connects to relays and to the people you invited.</p>
+<h3>Who makes the editor?</h3>
+<p>The document editor is ibisOffice, by ibis inc., with changes. sealoffice is a separate project and is not affiliated with that company.</p>
+<h3>Is it free?</h3>
+<p>Yes, it is free software under the AGPL-3.0 licence. The interface is in English.</p>
+</main>
+<footer>
+<p><a href="https://github.com/maxgfr/sealoffice">Source code on GitHub</a>. Made by <a href="https://maxgfr.fr/">Maxime Golfier</a>.</p>
+<p>Other apps: <a href="https://nubes.maxgfr.fr/">nubes</a>, <a href="https://pdfvault.maxgfr.fr/">pdfvault</a>, <a href="https://nook.maxgfr.fr/">Nook</a>.</p>
+</footer>
+</body>
+</html>

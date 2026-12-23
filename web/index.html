@@ -7,8 +7,44 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; style-src-attr 'unsafe-hashes' 'sha256-f7k/zkE0F5tLJydN2gyZQ4AOODzhaXhLLMp11FaIh5k=' 'sha256-tUiyeK8Byfwc/oNxmI63Upo8EZy+Z4dQfKT3FPt4Qq4=' 'sha256-MnlFZhszarHl/R/A2EWXa+4M/Hs8g3j+PBNaIrrscZ8=' 'sha256-KVR0sJO9NDObqCUVDwC9L9fIyWNaULEbUQPAXIyMyx4='; connect-src 'self'; img-src 'self' blob: data:; font-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'" />
     <meta name="referrer" content="no-referrer" />
     <meta name="color-scheme" content="light dark" />
-    <title>sealoffice</title>
-    <meta name="description" content="Create and edit Word, Excel and PowerPoint files in your browser. Documents stay on your device, encrypted, and it works offline." />
+    <title>sealoffice: edit Word, Excel and PowerPoint files privately</title>
+    <meta name="description" content="Create and edit Word, Excel and PowerPoint files in your browser. Documents stay on your device, encrypted, and the editor works offline after the first load." />
+    <link rel="canonical" href="https://sealoffice.maxgfr.fr/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="sealoffice" />
+    <meta property="og:title" content="sealoffice: edit Word, Excel and PowerPoint files privately" />
+    <meta property="og:description" content="Create and edit Word, Excel and PowerPoint files in your browser. Documents stay on your device, encrypted, and the editor works offline after the first load." />
+    <meta property="og:url" content="https://sealoffice.maxgfr.fr/" />
+    <meta property="og:image" content="https://sealoffice.maxgfr.fr/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:locale" content="en_US" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "sealoffice",
+        "url": "https://sealoffice.maxgfr.fr/",
+        "description": "Create and edit Word, Excel and PowerPoint files in your browser. Documents stay on your device, encrypted, and the editor works offline after the first load.",
+        "image": "https://sealoffice.maxgfr.fr/og.png",
+        "applicationCategory": "BusinessApplication",
+        "operatingSystem": "Any",
+        "inLanguage": ["en"],
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "EUR"
+        },
+        "sameAs": "https://github.com/maxgfr/sealoffice",
+        "author": {
+          "@type": "Person",
+          "name": "Maxime Golfier",
+          "url": "https://maxgfr.fr/"
+        }
+      }
+    </script>
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="stylesheet" href="./style.css" />
@@ -18,5 +54,12 @@
     <div id="app">
       <main class="card lock"><p class="muted">Loading sealoffice…</p></main>
     </div>
+    <noscript>
+      <h1>sealoffice: Office documents edited and encrypted on your device</h1>
+      <p>
+        The editor runs in this page and needs JavaScript.
+        <a href="./about/">What sealoffice does, and its limits</a>.
+      </p>
+    </noscript>
   </body>
 </html>

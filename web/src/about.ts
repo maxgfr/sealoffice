@@ -51,6 +51,7 @@ export async function showAbout(): Promise<void> {
       h('p', {}, 'sealoffice is an office suite that runs entirely in your browser. Documents are encrypted with pqbox ' +
         '(post-quantum: ML-KEM-1024 with ECDH P-384) before they are stored on this device, and nothing is sent over the network, ' +
         'except in a live session: it goes to the people you invite, end-to-end encrypted.'),
+      h('p', {}, link('./about/', 'What sealoffice does, and its limits')),
       h('p', { class: 'powered' }, 'Powered by ', link(UPSTREAM, 'ibisOffice')),
       h('p', {}, 'Free software under the GNU AGPL-3.0. ', link(SOURCE, 'Source code'), ' · ',
         link('./LICENSE', 'License'), ' · ', link('./third-party-licenses.md', 'Third-party licenses')),
