@@ -110,6 +110,19 @@ async function closeSettings(page: Page): Promise<void> {
   await dialog(page).getByRole('button', { name: 'Done', exact: true }).click();
 }
 
+/** The width of a small phone. */
+const PHONE = 360;
+
+/** The visible controls matching `selector` that a phone's screen cuts, by name. */
+async function outsidePhone(page: Page, selector: string): Promise<string[]> {
+  return page.locator(selector).evaluateAll((els, width) => els
+    .filter((el) => {
+      const box = el.getBoundingClientRect();
+      return box.width > 0 && (box.left < 0 || box.right > width + 0.5);
+    })
+    .map((el) => el.getAttribute('aria-label') ?? el.textContent ?? ''), PHONE);
+}
+
 const normalizeWs = (url: string): string => url.replace(/\/+$/, '');
 
 /** True when at least one pinned relay accepts a WebSocket from this machine within 8 s. */
@@ -345,6 +358,20 @@ async function main(): Promise<number> {
     const files = await opfs(page);
     const plain = nonEncryptedFiles(files);
     check.ok(plain.length === 0, `every other OPFS file is pqbox ciphertext (${plain.join(', ') || 'all'})`);
+
+    // A phone: 360 px wide, measured against 360 and not the window, which a wide page makes wider.
+    await page.setViewportSize({ width: PHONE, height: 740 });
+    const homeWidth = await home(page).evaluate((el) => el.scrollWidth);
+    const outside = await outsidePhone(page, '.home button, .home input, .home select');
+    check.ok(homeWidth <= PHONE && outside.length === 0, `on a phone the home screen fits ${PHONE} px (${homeWidth}; outside: ${outside.join(', ') || 'none'})`);
+    await shot(page, '05-phone-home');
+    await openCard(page, WORD);
+    const barOutside = await outsidePhone(page, 'nav.appbar button');
+    const nameWidth = (await appbar(page).locator('.appbar-name').boundingBox())?.width ?? 0;
+    check.ok(barOutside.length === 0 && nameWidth >= 60, `on a phone the app bar fits and names the document (${Math.round(nameWidth)} px; outside: ${barOutside.join(', ') || 'none'})`);
+    await shot(page, '05-phone-editor');
+    await goHome(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
 
     // A second tab of the same browser: "Open in another tab", then Use here.
     const other = await context.newPage();

@@ -96,6 +96,8 @@ export class AppBar {
   showState(text: string, detail = ''): void {
     if (this.state.textContent !== text) this.state.textContent = text;
     this.state.title = detail;
+    // A phone has room for the bad news only.
+    this.state.className = `save-state small ${detail === '' ? 'muted' : 'problem'}`;
     if (!this.renaming && this.nameButton.textContent !== this.host.currentName()) this.refresh();
   }
 
