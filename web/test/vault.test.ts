@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { describe, expect, setDefaultTimeout, test } from 'bun:test';
+import { describe, expect, setDefaultTimeout, setSystemTime, test } from 'bun:test';
 import { MemoryStore } from '../src/store';
 import { DocLockedError, isSweepable, MAX_VERSIONS, parseRecoveryKey, recoveryKeyFile, Vault, VaultLockedError } from '../src/vault';
 import { crypto } from './seal';
@@ -571,6 +571,33 @@ describe('vault', () => {
     expect(store.blobs.has(blobs[1] ?? '')).toBe(false);
     for (const blob of blobs.slice(2)) expect(store.blobs.has(blob)).toBe(true);
     await expect(vault.readVersion(first.id, 10)).rejects.toThrow('no such version');
+  });
+
+  test('an hour of automatic saves keeps the document as it was before, and not only the last minutes', async () => {
+    const { store, vault } = await fresh();
+    const MINUTE = 60_000;
+    const start = Date.now();
+    const at = (ms: number): void => {
+      setSystemTime(new Date(start + ms));
+    };
+    try {
+      const doc = await vault.write('a.docx', bytes('yesterday'));
+      for (let half = 1; half <= 120; half++) {
+        at(24 * 60 * MINUTE + half * (MINUTE / 2));
+        await vault.write('a.docx', bytes(`minute ${half / 2}`), doc.id);
+      }
+      const versions = vault.versions(doc.id);
+      expect(versions).toHaveLength(MAX_VERSIONS);
+      expect(text(await vault.readVersion(doc.id, MAX_VERSIONS - 1))).toBe('yesterday');
+      expect(text(await vault.readVersion(doc.id, 0))).toBe('minute 59.5');
+      expect(versions.map((v) => v.modified)).toEqual(versions.map((v) => v.modified).sort((a, b) => b - a));
+      const ages = versions.map((v) => (Date.now() - v.modified) / MINUTE);
+      expect(ages.filter((age) => age > 10 && age < 61).length).toBeGreaterThanOrEqual(2);
+      // Nothing dropped from the history stays in storage.
+      expect([...store.blobs.keys()].filter((key) => key.startsWith('docs/'))).toHaveLength(MAX_VERSIONS + 1);
+    } finally {
+      setSystemTime();
+    }
   });
 
   test('readVersion checks integrity', async () => {

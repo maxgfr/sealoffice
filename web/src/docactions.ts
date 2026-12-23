@@ -436,7 +436,7 @@ export class DocActions {
       body.append(
         h('p', { class: 'muted small' }, rows.length === 0
           ? 'No earlier version yet: each save keeps the previous one here.'
-          : `The last ${rows.length} saved versions, newest first.`),
+          : `${rows.length} earlier version${rows.length === 1 ? '' : 's'}, newest first: the last minutes in detail, then further apart.`),
         h('ul', { class: 'doc-list' }, ...rows),
         h('div', { class: 'actions' }, button('Close', () => close(false))),
       );

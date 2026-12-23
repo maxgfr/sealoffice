@@ -25,7 +25,8 @@ Powered by [ibisOffice](https://github.com/ibisjp/ibis-office).
   encrypted `.pqb` files or password-protected Office files.
 - Works offline after the first load (service worker), except the first PDF
   export, which downloads the converter.
-- Saves automatically and keeps the last 10 versions of each document.
+- Saves automatically and keeps 10 earlier versions of each document: the last
+  few minutes in detail, then further and further apart, back to the first.
 - Backs up the whole library as one file, `sealoffice-backup-YYYY-MM-DD.tar.pqb`,
   and restores it.
 - Links a document to an encrypted file on disk and keeps it in sync (Chrome

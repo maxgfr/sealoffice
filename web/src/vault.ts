@@ -10,7 +10,7 @@
 //                      derived (HKDF-SHA-256) from the passkey's PRF output
 //   docs/<id>.<n>.pqb  each document version, sealed to the vault key; a
 //                      write stores a new blob, then the index; the old blob
-//                      becomes a version, and the oldest past MAX_VERSIONS is dropped;
+//                      becomes a version, and past MAX_VERSIONS one is dropped (`thinned`);
 //                      a locked document's blobs are sealed to its own key,
 //                      which the index keeps wrapped by the document passphrase
 //   index.pqb.next, identity.pqb.next  a new library key being committed
@@ -61,6 +61,8 @@ export interface DocMeta {
 }
 
 export const MAX_VERSIONS = 10;
+/** Versions that all fit in this much time are one edit: the oldest goes first. */
+const ONE_EDIT_MS = 60_000;
 const INDEX_VERSION = 2;
 
 const IDENTITY_KEY = 'identity.pqb';
@@ -864,7 +866,7 @@ export class Vault {
       blob: '',
       ...(folder === undefined ? {} : { folder }),
       ...(officePassword === undefined ? {} : { officePassword }),
-      versions: kept.slice(0, MAX_VERSIONS),
+      versions: thinned(kept),
       ...(existing?.lock ? { lock: { ...existing.lock } } : {}),
     };
     entry.blob = docKey(entry.id);
@@ -878,7 +880,7 @@ export class Vault {
       this.entries = previous;
       throw error;
     }
-    for (const dropped of kept.slice(MAX_VERSIONS)) await this.dropBlob(dropped.blob);
+    for (const dropped of kept.filter((v) => !entry.versions.includes(v))) await this.dropBlob(dropped.blob);
     return copyEntry(entry);
   }
 
@@ -990,6 +992,34 @@ export class Vault {
     if (committing || (stored && !opens(identity, stored))) throw new LibraryReplacedError();
     await this.store.put(INDEX_KEY, sealed);
   }
+}
+
+/**
+ * At most MAX_VERSIONS of `versions` (newest first). Automatic saves come every
+ * 30 seconds (3 in a live session): dropping the oldest each time left a few
+ * minutes of history, and lost the document as it was before the work began.
+ * So the newest and the oldest stay, and of the others the one whose neighbours
+ * are closest for its age goes: what is left is close together for the last
+ * minutes and further and further apart before, over hours, then days.
+ */
+export function thinned<T extends { modified: number }>(versions: T[]): T[] {
+  const kept = [...versions];
+  while (kept.length > MAX_VERSIONS) {
+    const at = (i: number): number => kept[i]?.modified ?? 0;
+    let drop = kept.length - 1;
+    if (at(0) - at(drop) > ONE_EDIT_MS) {
+      let closest = Infinity;
+      for (let i = kept.length - 2; i > 0; i--) {
+        const gap = (at(i - 1) - at(i + 1)) / Math.max(1, at(0) - at(i + 1));
+        if (gap < closest) {
+          closest = gap;
+          drop = i;
+        }
+      }
+    }
+    kept.splice(drop, 1);
+  }
+  return kept;
 }
 
 /**
