@@ -52,5 +52,9 @@ describe('share links', () => {
     expect(() => parseShare('#s=v1.YQ.ZGF0YQ')).toThrow('another version of sealoffice');
     expect(() => parseShare('#s=v2.YQ')).toThrow('damaged');
     expect(() => parseShare('#s=v2.YS9i.ZGF0YQ')).toThrow('damaged');
+    // Cut in the middle, or with what an app put after it: said in words, not as a decoding error.
+    for (const bad of ['#s=v2.YQ.ZGF0Y', '#s=v2.YQ.ZGF0YQ%20and', '#s=v2.Y']) {
+      expect(() => parseShare(bad)).toThrow('damaged or was cut on the way');
+    }
   });
 });

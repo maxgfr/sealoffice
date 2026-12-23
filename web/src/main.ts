@@ -220,7 +220,16 @@ async function boot(root: HTMLElement): Promise<void> {
     await bootLive(root, { graphics, openVault });
     return;
   }
-  const shared = takeShareLink();
+  let shared = takeShareLink();
+  /** Set once the library is open: takes the link in `shared`. */
+  let receive: (() => Promise<void>) | null = null;
+  // A link pasted in the address bar of an open tab does not load the page again.
+  window.addEventListener('hashchange', () => {
+    const arrived = takeShareLink();
+    if (!arrived.link && !arrived.error) return;
+    shared = arrived;
+    void receive?.();
+  });
   const { vault, seal } = await openVault(root);
   root.replaceChildren();
   const actions = new DocActions(vault, seal);
@@ -372,8 +381,13 @@ async function boot(root: HTMLElement): Promise<void> {
     console.error(error);
     return alert('Could not show the new recovery key', `${errorMessage(error)}. Settings shows it for your passphrase.`);
   });
-  await receiveShare(actions, shared);
-  home.refresh();
+  receive = async () => {
+    const taken = shared;
+    shared = { link: null, error: null };
+    await receiveShare(actions, taken);
+    home.refresh();
+  };
+  await receive();
 }
 
 /** The app bar's words for the open document's save state. */

@@ -46,13 +46,18 @@ export function parseShare(hash: string): SharedLink | null {
   const [, kind, body = ''] = match;
   const parts = body.split('.');
   if (parts[0] !== VERSION) throw new Error('this share link was made by another version of sealoffice');
-  const name = decodeName(parts[1] ?? '');
-  if (kind === 'k') {
-    if (parts.length !== 3 || !parts[2]) throw new Error('this share link is damaged');
-    return { kind: 'key', name, key: parts[2] };
+  try {
+    const name = decodeName(parts[1] ?? '');
+    if (kind === 'k') {
+      if (parts.length !== 3 || !parts[2]) throw new Error('wrong number of parts');
+      return { kind: 'key', name, key: parts[2] };
+    }
+    if ((parts.length !== 3 && parts.length !== 4) || !parts[2]) throw new Error('wrong number of parts');
+    return { kind: 'doc', name, data: fromBase64url(parts[2]), key: parts[3] || null };
+  } catch (error) {
+    // Most often cut on the way: some apps shorten a long link, or stop at a line break.
+    throw new Error('this share link is damaged or was cut on the way: ask for it again', { cause: error });
   }
-  if ((parts.length !== 3 && parts.length !== 4) || !parts[2]) throw new Error('this share link is damaged');
-  return { kind: 'doc', name, data: fromBase64url(parts[2]), key: parts[3] || null };
 }
 
 /** The document of a `#s=` link, with its key or the passphrase given separately. */
@@ -66,7 +71,7 @@ function encodeName(name: string): string {
 
 function decodeName(encoded: string): string {
   const name = new TextDecoder('utf-8', { fatal: true }).decode(fromBase64url(encoded));
-  if (!name || /[/\\\0]/.test(name)) throw new Error('this share link is damaged');
+  if (!name || /[/\\\0]/.test(name)) throw new Error('not a file name');
   return name;
 }
 

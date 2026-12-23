@@ -593,6 +593,13 @@ async function main(): Promise<number> {
     const shareLink = await readClipboard(page);
     check.ok(shareLink.startsWith(`${origin}/#`), `share link points at this app (${shareLink.slice(0, 60)}…)`);
     await dialog(page).getByRole('button', { name: 'Close' }).click();
+    // Pasted in the address bar of a tab that is already open, a link does not load the page again.
+    await page.evaluate((url) => {
+      location.hash = new URL(url).hash;
+    }, shareLink);
+    const offered = await page.getByRole('heading', { name: 'Shared document' }).waitFor({ timeout: 10_000 }).then(() => true, () => false);
+    check.ok(offered && !page.url().includes('#s='), 'a share link pasted into an open tab is offered, and leaves the address bar');
+    if (offered) await dialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
     const sharedContext = await newContext();
     const shared = await sharedContext.newPage();
     watch(shared);
