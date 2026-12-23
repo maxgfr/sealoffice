@@ -15,7 +15,7 @@ import { newSessionSecrets } from './live/protocol';
 import { canPdf, isAbort } from './pdf';
 import { MAX_LINK_LENGTH, openShare, randomKey, shareFile, shareFragment, type SharedLink } from './share';
 import {
-  alert, button, confirm, errorMessage, form, formatDate, formatSize, h, modal, pickLocalFile,
+  alert, button, confirm, copyText, errorMessage, form, formatDate, formatSize, h, modal, pickLocalFile,
 } from './ui';
 import type { DocEntry, Vault } from './vault';
 import type { OpenDoc } from './vaultview';
@@ -623,15 +623,22 @@ export class DocActions {
 function showLink(title: string, text: string, link: string): Promise<void> {
   return modal<void>(title, (close, body) => {
     const status = h('p', { class: 'muted small', 'aria-live': 'polite' });
+    // Whole, however long: when the browser refuses the clipboard, it is copied from here.
+    const field = h('textarea', { class: 'share-link', readonly: true, rows: '4', spellcheck: 'false', 'aria-label': 'Link' });
+    field.value = link;
     const copy = button('Copy link', () => {
-      navigator.clipboard.writeText(link).then(
+      copyText(link).then(
         () => { status.textContent = 'Copied.'; },
-        (error: unknown) => { status.textContent = `Could not copy: ${errorMessage(error)}`; },
+        (error: unknown) => {
+          status.textContent = `Could not copy (${errorMessage(error)}). The link is selected: copy it yourself.`;
+          field.focus();
+          field.select();
+        },
       );
     }, 'primary');
     body.append(
       h('p', {}, text),
-      h('pre', { class: 'recovery-key share-link' }, link.length > 400 ? `${link.slice(0, 400)}…` : link),
+      field,
       status,
       h('div', { class: 'actions' }, button('Close', () => close()), copy),
     );

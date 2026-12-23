@@ -7,7 +7,7 @@ import { setSaveBeforeLock } from '../lock';
 import { loadCrypto, type SealCrypto } from '../crypto';
 import { assetBase, editorSaveHandler, loadEditor, type EditorModule } from '../editor';
 import { installEditorHooks, openTabHandler } from '../bridge';
-import { alert, button, confirm, errorMessage, form, h } from '../ui';
+import { alert, button, confirm, copyText, errorMessage, form, h } from '../ui';
 import type { Vault } from '../vault';
 import { importSessionKey } from './protocol';
 import { LiveSession, type Snapshot } from './session';
@@ -232,7 +232,7 @@ export async function bootLive(root: HTMLElement, deps: LiveDeps): Promise<void>
   shield.hidden = session.holdsPen;
   document.body.append(shield, bar.el);
   if (host && justStarted) {
-    navigator.clipboard.writeText(invite).then(
+    copyText(invite).then(
       () => bar.note('Invite link copied: send it to edit together.'),
       () => bar.note('Send the link in the address bar to edit together.'),
     );
@@ -332,7 +332,8 @@ class LiveBar {
 
   constructor(invite: string, isHost: boolean) {
     const copy = button('Copy invite link', () => {
-      navigator.clipboard.writeText(invite).then(() => this.note('Invite link copied.'), this.reportError);
+      copyText(invite).then(() => this.note('Invite link copied.'),
+        () => this.note('The browser refused the copy: send the link in the address bar.'));
     }, 'primary');
     this.pendingButton.hidden = true;
     this.requestButton.hidden = isHost;

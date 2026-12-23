@@ -5,7 +5,7 @@ import type { NamedBytes } from './importer';
 import type { FlushResult } from './autosave';
 import { prfSupported, unlockWithPasskey } from './passkey';
 import { createLibrary, MIN_PASSPHRASE, sharedOriginRisk } from './protection';
-import { alert, button, closeAfter, confirm, errorMessage, form, h, modal } from './ui';
+import { alert, button, closeAfter, confirm, copyText, errorMessage, form, h, modal } from './ui';
 import { RECOVERY_KEY_PREFIX, recoveryKeyFile, type Vault } from './vault';
 
 export { MIN_PASSPHRASE };
@@ -214,9 +214,9 @@ export async function recoveryKeyDialog(key: string, why = '', done = async (): 
 function recoveryKeyControls(key: string): HTMLElement[] {
   const status = h('p', { class: 'muted small', 'aria-live': 'polite' });
   const copy = button('Copy', () => {
-    navigator.clipboard.writeText(key).then(
+    copyText(key).then(
       () => { status.textContent = 'Copied.'; },
-      (error: unknown) => { status.textContent = `Could not copy: ${errorMessage(error)}`; },
+      (error: unknown) => { status.textContent = `Could not copy (${errorMessage(error)}). Select the key above, or download it.`; },
     );
   });
   const save = button('Download sealoffice-recovery-key.txt', () => {

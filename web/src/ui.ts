@@ -294,6 +294,12 @@ export function select(
   return el;
 }
 
+/** Puts `text` in the clipboard; rejects when the browser refuses or has none. */
+export async function copyText(text: string): Promise<void> {
+  if (!('clipboard' in navigator)) throw new Error('this browser gives the page no clipboard');
+  await navigator.clipboard.writeText(text);
+}
+
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

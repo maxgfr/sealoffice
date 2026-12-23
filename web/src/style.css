@@ -99,7 +99,7 @@ button.link:hover { text-decoration: underline; }
 .icon-button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
-input {
+input, .share-link {
   font: inherit;
   color: var(--text);
   background: var(--bg);
@@ -348,6 +348,7 @@ ul.doc-list .doc-more { position: static; }
 .hashes dd { margin: 0 0 6px; }
 
 /* Recovery key and share links. */
+.share-link { display: block; margin: 0 0 8px; resize: vertical; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
 .recovery-key {
   margin: 0;
   padding: 10px 12px;

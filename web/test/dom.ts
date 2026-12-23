@@ -9,6 +9,7 @@ export class FakeElement {
   hidden = false;
   checked = false;
   open = false;
+  selected = '';
   value = '';
   href = '';
   download = '';
@@ -72,6 +73,11 @@ export class FakeElement {
 
   focus(): void {
     this.page.document.activeElement = this;
+  }
+
+  /** Text fields: the whole value is selected. */
+  select(): void {
+    this.selected = this.value;
   }
 
   click(): void {
