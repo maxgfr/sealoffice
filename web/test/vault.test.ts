@@ -248,6 +248,40 @@ describe('vault', () => {
     expect(outcomes.slice(at).every((o) => o === 'new')).toBe(true);
   });
 
+  test('a tab left behind by a passphrase change in another one saves nothing, and the library still opens', async () => {
+    const { store, vault: stale } = await fresh();
+    const doc = await stale.write('a.docx', bytes('a1'));
+    const other = new Vault(store, crypto);
+    await other.unlock(PASS);
+    await other.changePassphrase(PASS, 'new passphrase 2');
+    await expect(stale.write('a.docx', bytes('a2'), doc.id)).rejects.toThrow('changed in another tab');
+    await expect(stale.rename(doc.id, 'b.docx')).rejects.toThrow('changed in another tab');
+    await expect(stale.remove(doc.id)).rejects.toThrow('changed in another tab');
+    const reopened = new Vault(store, crypto);
+    await reopened.unlock('new passphrase 2');
+    expect(reopened.list().map((e) => e.name)).toEqual(['a.docx']);
+    expect(text(await reopened.read(doc.id))).toBe('a1');
+  });
+
+  test('a lock while the index is about to be saved never writes an empty one', async () => {
+    for (let n = 1; ; n++) {
+      const store = new HookedStore();
+      const vault = new Vault(store, crypto);
+      await vault.create(PASS);
+      const kept = await vault.write('a.docx', bytes('a1'));
+      let fired = false;
+      store.arm(n, () => {
+        fired = true;
+        vault.lock();
+      });
+      await vault.write('b.docx', bytes('b1')).catch((error: unknown) => expect(error).toBeInstanceOf(VaultLockedError));
+      if (!fired) break;
+      const reopened = new Vault(store, crypto);
+      await reopened.unlock(PASS);
+      expect(text(await reopened.read(kept.id))).toBe('a1');
+    }
+  });
+
   /** Runs `hook` (once armed) while an operation of the vault is waiting for the store. */
   class HookedStore extends MemoryStore {
     private countdown = 0;

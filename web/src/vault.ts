@@ -100,6 +100,17 @@ export class UnfinishedCommitError extends Error {
   }
 }
 
+/**
+ * The stored library has another key than this one, or is about to: another tab
+ * changed it. An index written with this key would leave a library that the new
+ * passphrase cannot open.
+ */
+export class LibraryReplacedError extends Error {
+  constructor() {
+    super('the library was changed in another tab, so nothing was saved here. Download this document if you need what is in it, then reload the page');
+  }
+}
+
 /** A locked document whose key is not in memory; `openDoc` first. */
 export class DocLockedError extends Error {
   constructor() {
@@ -901,7 +912,13 @@ export class Vault {
   private async saveIndex(): Promise<void> {
     const identity = this.requireIdentity();
     const json = JSON.stringify({ version: INDEX_VERSION, docs: this.entries });
-    await this.store.put(INDEX_KEY, identity.encrypt(new TextEncoder().encode(json)));
+    // Before any await: `lock` empties the entries and frees the key.
+    const sealed = identity.encrypt(new TextEncoder().encode(json));
+    const stored = await this.store.get(INDEX_KEY);
+    const committing = (await this.store.get(NEXT_IDENTITY_KEY)) !== null;
+    if (this.identity !== identity) throw new VaultLockedError();
+    if (committing || (stored && !opens(identity, stored))) throw new LibraryReplacedError();
+    await this.store.put(INDEX_KEY, sealed);
   }
 }
 
@@ -916,6 +933,15 @@ export function isSweepable(key: string): boolean {
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function opens(identity: SealIdentity, sealed: Uint8Array): boolean {
+  try {
+    identity.decrypt(sealed);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function isStorageFull(error: unknown): boolean {
