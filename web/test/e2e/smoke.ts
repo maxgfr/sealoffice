@@ -696,8 +696,16 @@ async function main(): Promise<number> {
     await dialog(lost).getByLabel('Passphrase', { exact: true }).fill(PASSPHRASE);
     await dialog(lost).getByLabel('Repeat passphrase', { exact: true }).fill(PASSPHRASE);
     await dialog(lost).getByRole('button', { name: 'Protect', exact: true }).click();
-    await storeRecoveryKey(lost);
-    await closeSettings(lost);
+    // The page is closed before the recovery key is stored: it is shown again after the unlock, once.
+    await dialog(lost).getByRole('heading', { name: 'Recovery key' }).waitFor({ timeout: 60_000 });
+    const unseenKey = (await dialog(lost).locator('pre.recovery-key').innerText()).trim();
+    await lost.reload();
+    await unlock(lost, PASSPHRASE);
+    check.ok((await storeRecoveryKey(lost)) === unseenKey, 'a recovery key not stored before the page closed is shown again after the unlock');
+    await dialog(lost).waitFor({ state: 'detached', timeout: 60_000 });
+    await lost.reload();
+    await unlock(lost, PASSPHRASE);
+    check.ok((await dialog(lost).count()) === 0, 'a stored recovery key is not shown again');
     await lost.reload();
     await lost.getByRole('button', { name: 'Lost both? Delete everything and start over' }).click();
     const startOver = dialog(lost).getByRole('button', { name: 'Delete everything', exact: true });

@@ -2,7 +2,7 @@
 // The dialogs that change the library key: what a cancel, a forced close or a
 // failure leaves the user with.
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { recoveryKeyDialog } from '../src/lock';
+import { recoveryKeyDialog, startAutoLock } from '../src/lock';
 import { changePassphraseDialog, protectDialog, settingsDialog } from '../src/settings';
 import type { DiskLinks } from '../src/diskfile';
 import type { DocActions } from '../src/docactions';
@@ -95,6 +95,77 @@ describe('leaving a dialog while it changes the library key', () => {
     await settle();
     expect(changed).toBe(1);
     expect(page.dialog.textContent).toContain('Not protected');
+  });
+});
+
+describe('the automatic lock during a change of key', () => {
+  const IDLE_MS = 10 * 60_000;
+  const HELD_MS = 2 * 60_000;
+
+  /** A passphrase change on its way, in a tab left alone. */
+  async function changing(): Promise<{ change: ReturnType<typeof deferred<string>>; done: Promise<boolean> }> {
+    const change = deferred<string>();
+    const vault = vaultWith({ changePassphrase: () => change.promise });
+    startAutoLock(vault);
+    const done = changePassphraseDialog(vault, null);
+    await settle();
+    fill(page.dialog, { 'Current passphrase': 'old one', 'New passphrase': PASS, 'Repeat new passphrase': PASS });
+    page.dialog.button('Change').click();
+    await settle();
+    return { change, done };
+  }
+
+  test('waits until the user has the new recovery key', async () => {
+    const { change, done } = await changing();
+    page.fire(IDLE_MS);
+    await settle();
+    expect(page.reloads).toBe(0);
+    change.resolve('NEW-KEY');
+    await settle();
+    expect(page.reloads).toBe(0);
+    await storeKey('NEW-KEY');
+    expect(await done).toBe(true);
+    await settle();
+    expect(page.reloads).toBe(1); // nobody touched the page: the lock was due
+  });
+
+  test('does not wait for ever', async () => {
+    const { change, done } = await changing();
+    change.resolve('NEW-KEY');
+    page.document.visibilityState = 'hidden';
+    page.emit('visibilitychange');
+    page.fire(HELD_MS); // hidden for two minutes: the lock is due
+    await settle();
+    expect(page.reloads).toBe(0);
+    page.fire(HELD_MS); // still nobody
+    await settle();
+    expect(page.reloads).toBe(1);
+    await storeKey('NEW-KEY'); // for the tests that follow: a real page is gone
+    await done;
+  });
+
+  test('is dropped when the user is back', async () => {
+    const { change, done } = await changing();
+    page.fire(IDLE_MS);
+    change.resolve('NEW-KEY');
+    await settle();
+    page.emit('pointerdown');
+    await storeKey('NEW-KEY');
+    await done;
+    await settle();
+    expect(page.reloads).toBe(0);
+  });
+
+  test('is not put off by a change that was refused', async () => {
+    const { change, done } = await changing();
+    change.reject(new Error('wrong passphrase'));
+    await settle();
+    expect(page.dialog.textContent).toContain('wrong passphrase');
+    page.fire(IDLE_MS);
+    await settle();
+    expect(page.reloads).toBe(1);
+    page.dialog.button('Cancel').click();
+    expect(await done).toBe(false);
   });
 });
 

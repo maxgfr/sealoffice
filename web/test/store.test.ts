@@ -40,8 +40,8 @@ async function expectComplete(vault: Vault): Promise<void> {
   expect(text(await vault.read(docs[1]!.id))).toBe('b1');
 }
 
-/** Three blobs, the index and the identity: the commit is decided by the fifth write. */
-const COMMIT = 5;
+/** Three blobs, the new key's notice, the index and the identity: the commit is decided by the sixth write. */
+const COMMIT = 6;
 
 describe('storage full while the passphrase changes', () => {
   for (let n = 0; n < COMMIT; n++) {

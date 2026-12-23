@@ -197,7 +197,7 @@ describe('vault', () => {
     const probe = await build(Infinity);
     await probe.vault.changePassphrase(PASS, NEXT);
     const total = probe.store.ops;
-    // 3 blobs, index and identity (next), then promoting them and cleaning up, then 3 old blobs swept.
+    // 3 blobs, the notice, index and identity (next), then promoting them and cleaning up, then 3 old blobs swept.
     expect(total).toBeGreaterThanOrEqual(12);
 
     const check = async (s: CrashingStore, where: string): Promise<'old' | 'new'> => {
@@ -244,7 +244,7 @@ describe('vault', () => {
     }
     // One switch, never back.
     const at = outcomes.indexOf('new');
-    expect(at).toBe(5);
+    expect(at).toBe(6);
     expect(outcomes.slice(at).every((o) => o === 'new')).toBe(true);
   });
 
@@ -359,6 +359,72 @@ describe('vault', () => {
       expect(text(await fresh.read(a.id))).toBe('a1');
       fresh.lock();
     }
+  });
+
+  test('a page closed at any step of a change of key: the next opening gives the new recovery key, or nothing changed', async () => {
+    class CrashingStore extends MemoryStore {
+      ops = 0;
+      crashAt = Infinity;
+
+      private step(): void {
+        if (++this.ops >= this.crashAt) throw new Error('crash');
+      }
+
+      override async put(key: string, value: Uint8Array): Promise<void> {
+        this.step();
+        await super.put(key, value);
+      }
+
+      override async delete(key: string): Promise<void> {
+        this.step();
+        await super.delete(key);
+      }
+    }
+    const outcomes: string[] = [];
+    for (let n = 1, done = false; !done; n++) {
+      const store = new CrashingStore();
+      const vault = new Vault(store, crypto);
+      await vault.createUnprotected();
+      await vault.write('a.docx', bytes('a1'));
+      store.ops = 0;
+      store.crashAt = n;
+      await vault.protect(PASS).catch(() => undefined);
+      done = store.ops < n;
+      store.crashAt = Infinity;
+      const reopened = new Vault(store, crypto);
+      const isNew = (await reopened.state()) === 'protected';
+      await (isNew ? reopened.unlock(PASS) : reopened.openUnprotected());
+      const notice = text(store.blobs.get('new-key.json') ?? new Uint8Array());
+      const unseen = await reopened.unseenKey();
+      if (isNew) {
+        expect(unseen?.change).toBe('protected');
+        const key = crypto.Identity.from_secret_key(unseen!.key);
+        expect(key.recipient()).toBe(reopened.recipient());
+        key.free();
+        expect(notice).not.toContain(unseen!.key);
+        expect(notice).not.toContain(reopened.recipient());
+        expect(await reopened.unseenKey()).toEqual(unseen); // until the user has it
+        await reopened.keyShown();
+      } else {
+        expect(unseen).toBeNull();
+      }
+      expect(await reopened.unseenKey()).toBeNull();
+      expect(store.blobs.has('new-key.json')).toBe(false);
+      outcomes.push(isNew ? 'new' : 'old');
+    }
+    expect(outcomes[0]).toBe('old');
+    expect(outcomes.at(-1)).toBe('new');
+    expect(outcomes.lastIndexOf('old')).toBeLessThan(outcomes.indexOf('new'));
+  });
+
+  test('a recovery key acknowledged while the library locks is given again', async () => {
+    const { store, vault } = await fresh();
+    const key = await vault.changePassphrase(PASS, 'new passphrase 2');
+    await vault.close();
+    await vault.keyShown();
+    const reopened = new Vault(store, crypto);
+    await reopened.unlock('new passphrase 2');
+    expect(await reopened.unseenKey()).toEqual({ key, change: 'changed' });
   });
 
   test('a failed sweep after the commit does not make the change of key look refused', async () => {

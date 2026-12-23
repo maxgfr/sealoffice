@@ -16,6 +16,9 @@
 //   index.pqb.next, identity.pqb.next  a new library key being committed
 //                      (`protect`, `changePassphrase`); the identity is
 //                      written last, so its presence means commit
+//   new-key.json       plaintext, no secret: a new library key was drawn and
+//                      its recovery form not shown yet (`unseenKey`); a
+//                      version that does not know the file leaves it alone
 import type { SealCrypto, SealIdentity } from './crypto';
 import type { BlobStore } from './store';
 
@@ -67,6 +70,10 @@ const NEXT_IDENTITY_KEY = 'identity.pqb.next';
 const NEXT_INDEX_KEY = 'index.pqb.next';
 const PASSKEY_INFO_KEY = 'passkey.json';
 const PASSKEY_IDENTITY_KEY = 'identity.passkey.pqb';
+const NEW_KEY_NOTICE = 'new-key.json';
+
+/** How the library got its key: protected for the first time, or its passphrase changed. */
+export type KeyChange = 'protected' | 'changed';
 
 /** What the browser needs to ask the passkey for its PRF output; not secret. */
 export interface PasskeyInfo {
@@ -226,6 +233,9 @@ export class Vault {
         checkOpen();
       }
       const json = JSON.stringify({ version: INDEX_VERSION, docs: entries });
+      // Before the commit, which it must not miss; without one it names a key the library does not have.
+      const notice = { key: this.keyId(next), change: this.protectedLibrary ? 'changed' : 'protected' };
+      await this.store.put(NEW_KEY_NOTICE, new TextEncoder().encode(JSON.stringify(notice)));
       await this.store.put(NEXT_INDEX_KEY, next.encrypt(new TextEncoder().encode(json)));
       checkOpen();
       step = 'committing';
@@ -270,6 +280,7 @@ export class Vault {
     }
     try {
       await this.store.delete(NEXT_INDEX_KEY);
+      await this.store.delete(NEW_KEY_NOTICE);
       await this.sweepOrphans(before);
     } catch (error) {
       console.warn('could not clean up after the change of library key; the next opening does it:', error);
@@ -460,6 +471,34 @@ export class Vault {
         identity.free();
       }
     });
+  }
+
+  /**
+   * The recovery form of the open library's key, when the page closed after
+   * the key was drawn and before `keyShown`; null otherwise.
+   */
+  unseenKey(): Promise<{ key: string; change: KeyChange } | null> {
+    return this.serial(async () => {
+      const raw = await this.store.get(NEW_KEY_NOTICE);
+      const identity = this.requireIdentity();
+      if (!raw) return null;
+      const notice = parseNotice(new TextDecoder().decode(raw));
+      if (notice?.key === this.keyId(identity)) return { key: secretKey(identity), change: notice.change };
+      await this.dropBlob(NEW_KEY_NOTICE); // of a change that was not committed
+      return null;
+    });
+  }
+
+  /** The user has the recovery key: `unseenKey` stops giving it. Not once locked: the page may be closing under the dialog. */
+  keyShown(): Promise<void> {
+    return this.serial(async () => {
+      if (this.identity) await this.dropBlob(NEW_KEY_NOTICE);
+    });
+  }
+
+  /** What names `identity` in the clear: a hash of its public key. */
+  private keyId(identity: SealIdentity): string {
+    return this.seal.sha256_hex(new TextEncoder().encode(identity.recipient()));
   }
 
   /** The key an unprotected library keeps in the clear, in its text form: `protect` replaces it for good. */
@@ -762,7 +801,7 @@ export class Vault {
    */
   private async clearRemains(): Promise<void> {
     const old = (await this.store.list()).filter((key) => key === INDEX_KEY || isSweepable(key));
-    for (const key of [...old, PASSKEY_INFO_KEY, PASSKEY_IDENTITY_KEY]) await this.store.delete(key);
+    for (const key of [...old, PASSKEY_INFO_KEY, PASSKEY_IDENTITY_KEY, NEW_KEY_NOTICE]) await this.store.delete(key);
   }
 
   /** Waits for pending vault work, then frees the key. */
@@ -879,7 +918,7 @@ export class Vault {
     return copyEntry(updated);
   }
 
-  /** Deletes a blob the index no longer names; a failure leaves an orphan the next unlock sweeps. */
+  /** Deletes a file no longer needed; a failure leaves it to the next unlock. */
   private async dropBlob(key: string): Promise<void> {
     try {
       await this.store.delete(key);
@@ -1001,6 +1040,16 @@ function parsePasskeyInfo(json: string): PasskeyInfo {
   const r = data as Record<string, unknown>;
   if (typeof r.credentialId !== 'string' || typeof r.salt !== 'string') throw new Error('passkey.json is damaged');
   return { credentialId: r.credentialId, salt: r.salt };
+}
+
+function parseNotice(json: string): { key: string; change: KeyChange } | null {
+  try {
+    const { key, change } = JSON.parse(json) as Record<string, unknown>;
+    return typeof key === 'string' ? { key, change: change === 'protected' ? 'protected' : 'changed' } : null;
+  } catch (error) {
+    console.warn(`${NEW_KEY_NOTICE} is damaged:`, error);
+    return null;
+  }
 }
 
 /**

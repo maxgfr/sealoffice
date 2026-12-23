@@ -10,8 +10,8 @@ import { assetBase, type BlankKind, loadEditor, type EditorModule } from './edit
 import { Autosaver } from './autosave';
 import { Home, NEW_KINDS } from './home';
 import { extension } from './importer';
-import { createScreen, lockNow, lockScreen, persistStorage, setSaveBeforeLock, startAutoLock, unloading } from './lock';
-import { protectDialog, settingsDialog } from './settings';
+import { createScreen, handOver, lockNow, lockScreen, persistStorage, setSaveBeforeLock, startAutoLock, unloading } from './lock';
+import { protectDialog, resumeNewKey, settingsDialog } from './settings';
 import { OpfsStore } from './store';
 import { DiskLinks, diskLinksSupported, IdbHandleStore } from './diskfile';
 import { parseShare, type SharedLink } from './share';
@@ -183,7 +183,7 @@ async function openVault(root: HTMLElement): Promise<{ vault: Vault; seal: SealC
   const vault = new Vault(new OpfsStore(), seal);
   guard.setYieldHandler(async () => {
     markYielded();
-    await lockNow(vault, false);
+    await handOver(vault);
   });
   const state = await vault.state();
   if (state === 'none') {
@@ -360,6 +360,10 @@ async function boot(root: HTMLElement): Promise<void> {
   bridge.install();
   if (links) bridge.setAfterSave((id, bytes) => links.write(id, bytes));
   showHome();
+  await resumeNewKey(vault, links).catch((error: unknown) => {
+    console.error(error);
+    return alert('Could not show the new recovery key', `${errorMessage(error)}. Settings shows it for your passphrase.`);
+  });
   await receiveShare(actions, shared);
   home.refresh();
 }

@@ -143,7 +143,11 @@ have not been independently audited; see pqbox's
 - **Changing the passphrase** also generates a new library key, the same way as
   protecting (every document and version encrypted again, linked files written
   again, a crash leaves the library whole under one passphrase or the other).
-  You get a new recovery key, and a passkey has to be added again. Someone who
+  You get a new recovery key, and a passkey has to be added again. If the page
+  closes or locks before you have confirmed that you stored that key, it is
+  shown again, and the linked files are written, the next time the library
+  opens (`new-key.json` remembers it, with a hash of the public key and no
+  secret). Someone who
   has the old passphrase or recovery key cannot open what you write from then
   on; they still open any copy of the library made before. Keep the old
   recovery key for the `.pqb` files saved on disk before the change (copies of

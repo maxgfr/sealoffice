@@ -5,15 +5,15 @@ import type { DiskLinks } from './diskfile';
 import type { DocActions } from './docactions';
 import { download } from './exporter';
 import {
-  autoLockDialog, MIN_PASSPHRASE, persistStorage, recoveryKeyDialog, showRecoveryKeyDialog, wipeDialog,
+  autoLockDialog, holdLock, MIN_PASSPHRASE, persistStorage, recoveryKeyDialog, showRecoveryKeyDialog, wipeDialog,
 } from './lock';
 import { prfSupported, registerPasskey } from './passkey';
 import { alert, button, confirm, errorMessage, form, formatSize, h, modal } from './ui';
-import { recoveryKeyFile, type Vault } from './vault';
+import { type KeyChange, recoveryKeyFile, type Vault } from './vault';
 
 /** Protects the library with a new passphrase, then shows its recovery key; true when protected. */
 export async function protectDialog(vault: Vault, links: DiskLinks | null): Promise<boolean> {
-  let key = '';
+  const drawn = new NewKey(vault, links, 'protected');
   const values = await form({
     title: 'Protect with a passphrase',
     text: 'Every document is encrypted again with a new key, protected by this passphrase. sealoffice will ask for it ' +
@@ -28,12 +28,12 @@ export async function protectDialog(vault: Vault, links: DiskLinks | null): Prom
     validate: async (v) => {
       if ((v.new ?? '').length < MIN_PASSPHRASE) return `Use at least ${MIN_PASSPHRASE} characters.`;
       if (v.new !== v.repeat) return 'The passphrases do not match.';
-      key = await vault.protect(v.new ?? '');
+      await drawn.draw(() => vault.protect(v.new ?? ''));
       return null;
     },
   });
   if (!values) return false;
-  await showNewKey(vault, links, key, 'Some linked files are not protected yet', 'which was stored in the clear');
+  await drawn.show();
   return true;
 }
 
@@ -56,14 +56,67 @@ function oldKeyOffer(vault: Vault): HTMLElement {
     status);
 }
 
-/** After the library got the new key `key`: rewrites the linked files for it, shows it, tells what was not rewritten. */
-async function showNewKey(vault: Vault, links: DiskLinks | null, key: string, title: string, oldKey: string): Promise<void> {
-  const stale = (await links?.rewriteAll(vault)) ?? [];
-  await recoveryKeyDialog(key);
-  if (stale.length === 0) return;
-  await alert(title,
-    `The files on disk linked to these documents could not be rewritten: ${stale.join(', ')}. ` +
-    `They are still encrypted with the old library key, ${oldKey}. Open and save each document to rewrite its file.`);
+/** A new library key, from its drawing until the user has it; nothing locks the library in between (see `holdLock`). */
+class NewKey {
+  private key = '';
+  private release = (): void => undefined;
+
+  constructor(private readonly vault: Vault, private readonly links: DiskLinks | null, private readonly change: KeyChange) {}
+
+  async draw(change: () => Promise<string>): Promise<void> {
+    this.release = holdLock();
+    try {
+      this.key = await change();
+    } catch (error) {
+      this.release();
+      throw error;
+    }
+  }
+
+  /** Rewrites the linked files for the key, shows it, and tells which files were not rewritten. */
+  async show(): Promise<void> {
+    try {
+      const stale = await this.rewriteLinks();
+      await recoveryKeyDialog(this.key);
+      await this.finish(stale);
+    } finally {
+      this.release();
+    }
+  }
+
+  /** `show` for a `key` drawn before the page was closed or locked. */
+  async resume(key: string): Promise<void> {
+    this.release = holdLock();
+    try {
+      await recoveryKeyDialog(key, RESUMED[this.change]);
+      // After the click on Continue: since the reload, the browser may ask again before a file is written.
+      await this.finish(await this.rewriteLinks());
+    } finally {
+      this.release();
+    }
+  }
+
+  private async rewriteLinks(): Promise<string[]> {
+    return (await this.links?.rewriteAll(this.vault)) ?? [];
+  }
+
+  private async finish(stale: string[]): Promise<void> {
+    if (stale.length > 0) {
+      const [title, oldKey] = this.change === 'protected'
+        ? ['Some linked files are not protected yet', 'which was stored in the clear']
+        : ['Some linked files keep the old key', 'which the old recovery key opens'];
+      await alert(title,
+        `The files on disk linked to these documents could not be rewritten: ${stale.join(', ')}. ` +
+        `They are still encrypted with the old library key, ${oldKey}. Open and save each document to rewrite its file.`);
+    }
+    await this.vault.keyShown();
+  }
+}
+
+/** Once the library is open: shows the recovery key of a change of key that the page did not live to finish. */
+export async function resumeNewKey(vault: Vault, links: DiskLinks | null): Promise<void> {
+  const unseen = await vault.unseenKey();
+  if (unseen) await new NewKey(vault, links, unseen.change).resume(unseen.key);
 }
 
 /** Said before and after the change: the new key opens none of the files the old one was kept for. */
@@ -71,10 +124,17 @@ export const OLD_KEY_FILES =
   'Keep the old recovery key for the .pqb files saved on disk before the change (copies of linked files, files no longer ' +
   'linked): they still need it, and the new one does not open them.';
 
+/** Why the recovery key is shown when the library opens. */
+const RESUMED: Record<KeyChange, string> = {
+  protected: 'Your library was protected with a new key, but this page closed or locked before you confirmed that you have its recovery key.',
+  changed: 'Your passphrase and library key were changed, but this page closed or locked before you confirmed that you have the new ' +
+    'recovery key. The old one no longer opens this library, and a passkey has to be added again in Settings. ' + OLD_KEY_FILES,
+};
+
 /** Changes the passphrase and the library key, then shows the new recovery key; true when done. */
 export async function changePassphraseDialog(vault: Vault, links: DiskLinks | null): Promise<boolean> {
   const hadPasskey = (await vault.passkey()) !== null;
-  let key = '';
+  const drawn = new NewKey(vault, links, 'changed');
   const values = await form({
     title: 'Change passphrase',
     text: 'Every document is encrypted again with a new key, protected by the new passphrase. You get a new recovery key ' +
@@ -90,12 +150,12 @@ export async function changePassphraseDialog(vault: Vault, links: DiskLinks | nu
     validate: async (v) => {
       if ((v.new ?? '').length < MIN_PASSPHRASE) return `Use at least ${MIN_PASSPHRASE} characters.`;
       if (v.new !== v.repeat) return 'The new passphrases do not match.';
-      key = await vault.changePassphrase(v.old ?? '', v.new ?? '');
+      await drawn.draw(() => vault.changePassphrase(v.old ?? '', v.new ?? ''));
       return null;
     },
   });
   if (!values) return false;
-  await showNewKey(vault, links, key, 'Some linked files keep the old key', 'which the old recovery key opens');
+  await drawn.show();
   return true;
 }
 

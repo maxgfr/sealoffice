@@ -85,8 +85,8 @@ export interface Field {
 /**
  * A form dialog; resolves to the field values, or null when cancelled.
  * `validate` returns an error message to keep the dialog open. It often does
- * the work itself, so nothing cancels the form while it runs: null always
- * means that nothing was done.
+ * the work itself, so nothing cancels the form while it runs: null never
+ * means that work was done unsaid.
  */
 export function form(options: {
   title: string;

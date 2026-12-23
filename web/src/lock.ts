@@ -11,6 +11,9 @@ export { MIN_PASSPHRASE };
 const HIDDEN_LOCK_MS = 2 * 60 * 1000;
 const IDLE_SETTING = 'sealoffice-idle-minutes';
 const DEFAULT_IDLE_MINUTES = 10;
+/** How long `holdLock` puts off the automatic lock, and the handover to another tab, where someone is waiting. */
+export const LOCK_HELD_MS = 2 * 60 * 1000;
+export const HANDOVER_HELD_MS = 10 * 1000;
 
 /** Shows the unlock screen of a protected library in `root` until it is unlocked. */
 export async function lockScreen(root: HTMLElement, vault: Vault): Promise<void> {
@@ -178,8 +181,8 @@ export function createScreen(root: HTMLElement, vault: Vault): Promise<void> {
   });
 }
 
-/** Shows a new recovery key until the user confirms they stored it (no other way out). */
-export function recoveryKeyDialog(key: string): Promise<void> {
+/** Shows a new recovery key, after `why` if given, until the user confirms they stored it (no other way out). */
+export function recoveryKeyDialog(key: string, why = ''): Promise<void> {
   return modal<void>('Recovery key', (close, body) => {
     const stored = h('input', { id: 'recovery-stored', type: 'checkbox' });
     const next = button('Continue', () => close(), 'primary');
@@ -188,6 +191,7 @@ export function recoveryKeyDialog(key: string): Promise<void> {
       next.disabled = !stored.checked;
     });
     body.append(
+      ...(why ? [h('p', {}, why)] : []),
       h('p', { class: 'muted' },
         'This key opens your library if you forget the passphrase. Store it somewhere safe, away from this device: ' +
         'anyone who has it can read your documents. It is shown again only with your passphrase.'),
@@ -279,6 +283,48 @@ export function unloading(): boolean {
   return leaving;
 }
 
+let holds = 0;
+const waiting = new Set<() => void>();
+
+/**
+ * Puts off the automatic lock and the handover to another tab until the
+ * function returned is called: from the moment a new library key is drawn until
+ * the user has its recovery key and the linked files are rewritten. Only for a
+ * while (LOCK_HELD_MS, HANDOVER_HELD_MS): nobody may be there to answer, and an
+ * open library must not stay so. What the lock then interrupts is taken up
+ * again at the next unlock (`Vault.unseenKey`).
+ */
+export function holdLock(): () => void {
+  holds++;
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    holds--;
+    if (holds === 0) for (const go of [...waiting]) go();
+  };
+}
+
+/** Resolves once nothing holds the lock, after `limitMs` at the latest. */
+function lockFree(limitMs: number): Promise<void> {
+  if (holds === 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    const go = (): void => {
+      clearTimeout(timer);
+      waiting.delete(go);
+      resolve();
+    };
+    const timer = window.setTimeout(go, limitMs);
+    waiting.add(go);
+  });
+}
+
+/** Another tab asked for the library: saves and locks, without a question nobody would see. */
+export async function handOver(vault: Vault): Promise<void> {
+  await lockFree(HANDOVER_HELD_MS);
+  await lockNow(vault, false);
+}
+
 /**
  * Saves the open document, then frees the key and reloads, so nothing
  * decrypted survives in the page. When the save cannot happen, `interactive`
@@ -326,23 +372,29 @@ function setIdleMinutes(minutes: number): void {
 
 /**
  * Locks after `idleMinutes()` without input, or after the tab stays hidden for
- * two minutes; only while the library is protected (it can change in Settings).
+ * two minutes; only while the library is protected (it can change in Settings),
+ * and later while `holdLock` is on. Returns a function that stops it.
  */
-/** Locks a protected vault after a while idle or hidden; returns a function that stops it. */
 export function startAutoLock(vault: Vault): () => void {
   let idleTimer = 0;
   let hiddenTimer = 0;
-  const lockIfProtected = (): void => {
-    if (vault.isProtected) void lockNow(vault);
+  let inputs = 0;
+  let stopped = false;
+  const lockUnless = async (userBack: () => boolean): Promise<void> => {
+    // A hold on a library not protected yet: it is about to be.
+    if (!vault.isProtected && holds === 0) return;
+    await lockFree(LOCK_HELD_MS);
+    if (vault.isProtected && !stopped && !userBack()) await lockNow(vault);
   };
   const reset = (): void => {
+    const input = ++inputs;
     clearTimeout(idleTimer);
-    idleTimer = window.setTimeout(lockIfProtected, idleMinutes() * 60 * 1000);
+    idleTimer = window.setTimeout(() => void lockUnless(() => inputs !== input), idleMinutes() * 60 * 1000);
   };
   const onVisibility = (): void => {
     clearTimeout(hiddenTimer);
     if (document.visibilityState === 'hidden') {
-      hiddenTimer = window.setTimeout(lockIfProtected, HIDDEN_LOCK_MS);
+      hiddenTimer = window.setTimeout(() => void lockUnless(() => document.visibilityState !== 'hidden'), HIDDEN_LOCK_MS);
     }
   };
   const activity = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'];
@@ -350,6 +402,7 @@ export function startAutoLock(vault: Vault): () => void {
   document.addEventListener('visibilitychange', onVisibility);
   reset();
   return () => {
+    stopped = true;
     clearTimeout(idleTimer);
     clearTimeout(hiddenTimer);
     for (const type of activity) window.removeEventListener(type, reset, { capture: true });
