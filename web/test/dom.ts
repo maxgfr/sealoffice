@@ -14,6 +14,11 @@ export class FakeElement {
   href = '';
   download = '';
   rel = '';
+  title = '';
+  readonly style: Record<string, string> = {};
+  /** No layout here: every box is empty, at the top left. */
+  readonly offsetWidth = 0;
+  readonly offsetHeight = 0;
   private readonly attributes = new Map<string, string>();
   private readonly listeners = new Map<string, ((event: Event) => void)[]>();
 
@@ -21,6 +26,10 @@ export class FakeElement {
 
   setAttribute(name: string, value: string): void {
     this.attributes.set(name, value);
+  }
+
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name) ?? null;
   }
 
   addEventListener(type: string, listener: (event: Event) => void): void {
@@ -90,6 +99,10 @@ export class FakeElement {
     form?.dispatch('submit');
   }
 
+  getBoundingClientRect(): { top: number; left: number; right: number; bottom: number } {
+    return { top: 0, left: 0, right: 0, bottom: 0 };
+  }
+
   showModal(): void {
     this.open = true;
   }
@@ -143,6 +156,8 @@ export class FakePage {
   private readonly events = new EventTarget();
   private readonly timers: Timer[] = [];
   private readonly window = {
+    innerWidth: 1280,
+    innerHeight: 800,
     setTimeout: (callback: () => void, ms: number): number => {
       this.timers.push({ ms, callback });
       return 0; // never the id of a real timer: clearTimeout ignores it

@@ -5,7 +5,7 @@
 import type { DocActions } from './docactions';
 import { canExport, DOWNLOAD_FORMATS } from './exporter';
 import { fileIcon, icon } from './icons';
-import { button, h, type MenuItem, menuButton } from './ui';
+import { h, type MenuItem, menuButton } from './ui';
 import type { DocEntry, Vault } from './vault';
 
 export interface AppBarHost {
@@ -40,8 +40,11 @@ export class AppBar {
     homeButton.addEventListener('click', run(() => host.home()));
     this.nameButton.addEventListener('click', () => this.startRename());
     this.nameSlot.append(this.nameButton);
-    this.lockLibraryButton = button('Lock library', run(() => host.lockLibrary()));
-    const share = h('button', { type: 'button', class: 'appbar-action' }, icon('share', 16), h('span', {}, 'Share'));
+    this.lockLibraryButton = h('button', { type: 'button', class: 'appbar-action', 'aria-label': 'Lock library', title: 'Lock library' },
+      icon('lock', 16), h('span', {}, 'Lock library'));
+    this.lockLibraryButton.addEventListener('click', run(() => host.lockLibrary()));
+    // Named by label: on a phone only the icons show.
+    const share = h('button', { type: 'button', class: 'appbar-action', 'aria-label': 'Share' }, icon('share', 16), h('span', {}, 'Share'));
     share.addEventListener('click', run(async () => {
       const entry = await this.savedEntry('Share');
       if (entry) await actions.shareDoc(entry.id);

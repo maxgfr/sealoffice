@@ -9,7 +9,7 @@ import { fileIcon, icon } from './icons';
 import { ACCEPT } from './importer';
 import { SORT_SETTING, VIEW_SETTING } from './localsettings';
 import {
-  button, formatRelative, formatSize, h, type MenuItem, menuButton, modal, pickLocalFiles, searchKey, select,
+  button, formatRelative, formatSize, h, keepFocus, type MenuItem, menuButton, modal, pickLocalFiles, searchKey, select,
 } from './ui';
 import { dismissProtectBanner, sharedOriginRisk, showProtectBanner } from './protection';
 import type { DocEntry, Vault } from './vault';
@@ -160,7 +160,7 @@ export class Home {
 
   refresh(): void {
     this.renderProtectBanner();
-    this.renderFilters();
+    keepFocus(this.filters, () => this.renderFilters());
     this.renderDocs();
     this.renderFooter().catch((error: unknown) => console.warn('storage estimate unavailable:', error));
   }
@@ -285,6 +285,10 @@ export class Home {
   }
 
   private renderDocs(): void {
+    keepFocus(this.docs, () => this.redrawDocs());
+  }
+
+  private redrawDocs(): void {
     const all = this.vault.list();
     const key = searchKey(this.query.trim());
     const docs = all

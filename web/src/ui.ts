@@ -300,6 +300,23 @@ export async function copyText(text: string): Promise<void> {
   await navigator.clipboard.writeText(text);
 }
 
+/**
+ * Runs `redraw`, which rebuilds what `container` holds, and puts the focus back
+ * where it was: on the control of the same name, or the one now in its place.
+ * Without it each redraw sends keyboard users back to the top of the page.
+ */
+export function keepFocus(container: HTMLElement, redraw: () => void): void {
+  const controls = (): HTMLElement[] => [...container.querySelectorAll<HTMLElement>('button, select, input')];
+  const name = (el: HTMLElement): string => el.getAttribute('aria-label') ?? el.textContent ?? '';
+  const before = controls();
+  const index = before.indexOf(document.activeElement as HTMLElement);
+  const focused = before[index];
+  redraw();
+  if (!focused) return;
+  const after = controls();
+  (after.find((el) => name(el) === name(focused)) ?? after[Math.min(index, after.length - 1)])?.focus();
+}
+
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -395,7 +412,8 @@ function openMenu(anchor: HTMLElement, items: (MenuItem | null)[], depth: number
         openMenu(entry, submenu, depth + 1, item.label);
         return;
       }
-      closeMenus();
+      // Back to the button first: a dialog the action opens gives the focus back to what had it.
+      closeMenusFrom(0, true);
       item.action?.();
     };
     entry.addEventListener('click', activate);
@@ -424,7 +442,7 @@ function openMenu(anchor: HTMLElement, items: (MenuItem | null)[], depth: number
       event.stopPropagation();
       closeMenusFrom(depth, true);
     } else if (event.key === 'Tab') {
-      closeMenus();
+      closeMenusFrom(0, true); // the browser then moves on from the button
     }
   });
   document.body.append(el);
