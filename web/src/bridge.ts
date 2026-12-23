@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The window functions the editor calls for File > Open, File > Save and
 // File > Export > PDF.
-import { SaveSignal } from './autosave';
+import { type Autosaver, type FlushResult, SaveSignal } from './autosave';
 import { editorSaveHandler } from './editor';
 import { downloadPdf } from './exporter';
 import { extension } from './importer';
@@ -98,11 +98,16 @@ export function openTabHandler(open: (kind: BlankKind | null) => void): (query: 
   };
 }
 
+/** How long a lock waits for the linked files: the disk can be slow, or the browser asking for a permission. */
+export const LINKED_WAIT_MS = 5_000;
+
 export class Bridge {
   private readonly tracker: SaveTracker;
   /** Fires once each editor save has been written to the vault (or failed). */
   readonly saved = new SaveSignal();
   private afterSave: ((id: string, bytes: Uint8Array) => Promise<void>) | null = null;
+  /** Settles once the linked files of every save so far are written, or failed. */
+  private linked: Promise<unknown> = Promise.resolve();
   private name = '';
   private writing = 0;
 
@@ -157,6 +162,24 @@ export class Bridge {
     this.afterSave = hook;
   }
 
+  /**
+   * Before a lock: saves the open document, then waits for its linked file,
+   * which needs the library open; not for ever, the library has the document.
+   */
+  async saveAll(autosaver: Pick<Autosaver, 'flush'>): Promise<FlushResult> {
+    const result = await autosaver.flush();
+    let timer = 0;
+    const late = new Promise<void>((resolve) => {
+      timer = window.setTimeout(() => {
+        console.warn('a linked file was still being written at the lock');
+        resolve();
+      }, LINKED_WAIT_MS);
+    });
+    await Promise.race([this.linked, late]);
+    clearTimeout(timer);
+    return result;
+  }
+
   /** Records the document handed to the editor. */
   track(doc: OpenDoc): void {
     this.tracker.opened(doc);
@@ -168,15 +191,17 @@ export class Bridge {
     try {
       const stored = await this.tracker.save(name, bytes, saveAs);
       if (stored !== null) this.name = stored;
-      this.saved.emit({ name: stored });
       const id = this.tracker.currentId;
       if (stored !== null && id !== null && this.afterSave) {
         // The vault copy is safe; a failing extra copy is reported without failing the save.
-        this.afterSave(id, bytes).catch((error: unknown) => {
+        const written = this.afterSave(id, bytes).catch((error: unknown) => {
           console.error(error);
           void alert('Linked file not updated', `The library has the document, but its file on disk was not updated: ${errorMessage(error)}`);
         });
+        this.linked = Promise.all([this.linked, written]);
       }
+      // After `linked` is set: a flush this ends goes on to wait for it.
+      this.saved.emit({ name: stored });
       return stored;
     } catch (error) {
       this.saved.emit({ error });

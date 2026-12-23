@@ -140,6 +140,7 @@ export class FakePage {
       this.timers.push({ ms, callback });
       return 0; // never the id of a real timer: clearTimeout ignores it
     },
+    clearTimeout: (): void => undefined,
     addEventListener: (type: string, listener: (event: Event) => void): void => this.events.addEventListener(type, listener),
     removeEventListener: (type: string, listener: (event: Event) => void): void => this.events.removeEventListener(type, listener),
   };

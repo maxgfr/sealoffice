@@ -385,7 +385,7 @@ function startAutosave(editor: EditorModule, bridge: Bridge, appbar: AppBar): Au
     appbar.showState(saveStateText(autosaver, bridge, failure), failure ?? '');
   };
   autosaver.start(report);
-  setSaveBeforeLock(() => autosaver.flush());
+  setSaveBeforeLock(() => bridge.saveAll(autosaver));
   // ⌘S failures are shown by the editor itself; this only refreshes the state.
   bridge.saved.subscribe(showState);
   window.setInterval(showState, 1000);
