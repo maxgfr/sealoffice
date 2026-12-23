@@ -637,6 +637,58 @@ describe('vault', () => {
     expect(await vault.exists()).toBe(false);
   });
 
+  test('a wipe cut short at any step leaves the whole library, or none and a new one can be made', async () => {
+    /** Stops working at delete number `crashAt`; lists its files backwards when `reversed` (the browser gives no order). */
+    class CrashingStore extends MemoryStore {
+      deletes = 0;
+      crashAt = Infinity;
+      reversed = false;
+
+      override async delete(key: string): Promise<void> {
+        if (++this.deletes >= this.crashAt) throw new Error('crash');
+        await super.delete(key);
+      }
+
+      override async list(): Promise<string[]> {
+        const keys = await super.list();
+        return this.reversed ? keys.reverse() : keys;
+      }
+    }
+    const built = new MemoryStore();
+    const vault = new Vault(built, crypto);
+    await vault.create(PASS);
+    const a = await vault.write('a.docx', bytes('a1'));
+    await vault.write('b.docx', bytes('b1'));
+    await vault.addPasskey(new Uint8Array(32).fill(7), { credentialId: 'id', salt: 'salt' });
+    for (const reversed of [false, true]) {
+      for (let n = 1, done = false; !done; n++) {
+        const store = new CrashingStore();
+        for (const [key, blob] of built.blobs) store.blobs.set(key, blob.slice());
+        store.reversed = reversed;
+        store.crashAt = n;
+        done = await new Vault(store, crypto).wipe().then(() => true, () => false);
+        store.crashAt = Infinity;
+        const reopened = new Vault(store, crypto);
+        if ((await reopened.state()) === 'protected') {
+          await reopened.unlock(PASS);
+          expect(text(await reopened.read(a.id))).toBe('a1');
+          expect(reopened.list()).toHaveLength(2);
+          await reopened.wipe();
+        }
+        // Protected or not, the new library starts empty, without the passkey of the old one.
+        if (n % 2 === 0) await reopened.create('new passphrase 2');
+        else await reopened.createUnprotected();
+        expect(await reopened.passkey()).toBeNull();
+        reopened.lock();
+        const next = new Vault(store, crypto);
+        if (n % 2 === 0) await next.unlock('new passphrase 2');
+        else await next.openUnprotected();
+        expect(next.list()).toEqual([]);
+        expect([...store.blobs.keys()].filter((k) => k.startsWith('docs/'))).toEqual([]);
+      }
+    }
+  });
+
   test('an unprotected library reopens without a passphrase', async () => {
     const store = new MemoryStore();
     const vault = new Vault(store, crypto);

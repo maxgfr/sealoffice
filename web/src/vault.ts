@@ -159,6 +159,7 @@ export class Vault {
   createUnprotected(): Promise<void> {
     return this.serial(async () => {
       if (await this.exists()) throw new Error('a vault already exists');
+      await this.clearRemains();
       const identity = this.seal.Identity.generate();
       try {
         await this.store.put(PLAIN_IDENTITY_KEY, new TextEncoder().encode(secretKey(identity)));
@@ -352,6 +353,7 @@ export class Vault {
     return this.serial(async () => {
       if (await this.exists()) throw new Error('a vault already exists');
       if (passphrase.length === 0) throw new Error('empty passphrase');
+      await this.clearRemains();
       const identity = this.seal.Identity.generate();
       try {
         await this.store.put(IDENTITY_KEY, identity.wrap(passphrase));
@@ -729,14 +731,28 @@ export class Vault {
     });
   }
 
-  /** Deletes the key, the index and every document. */
+  /**
+   * Deletes the key, the index and every document. The key goes first: cut
+   * short, a wipe leaves a library that is gone (`clearRemains` does the rest),
+   * never one that opens with documents missing.
+   */
   wipe(): Promise<void> {
     return this.serial(async () => {
       this.lock();
-      for (const key of await this.store.list()) {
+      for (const key of [IDENTITY_KEY, PLAIN_IDENTITY_KEY, NEXT_IDENTITY_KEY, ...(await this.store.list())]) {
         await this.store.delete(key);
       }
     });
+  }
+
+  /**
+   * Finishes a wipe that was cut short, before a new library is made. With no
+   * key in the store nothing left there can be opened, but an old index refuses
+   * the new library's (`saveIndex`), and an old passkey would open nothing.
+   */
+  private async clearRemains(): Promise<void> {
+    const old = (await this.store.list()).filter((key) => key === INDEX_KEY || isSweepable(key));
+    for (const key of [...old, PASSKEY_INFO_KEY, PASSKEY_IDENTITY_KEY]) await this.store.delete(key);
   }
 
   /** Waits for pending vault work, then frees the key. */
