@@ -135,7 +135,8 @@ jobs:
           retention-days: 7
 
   deploy:
-    needs: build
+    # Not published when the built site fails in the browser.
+    needs: [build, e2e]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
