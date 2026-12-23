@@ -27,7 +27,9 @@ function isTakeover(data: unknown): data is TakeoverMessage {
 
 export class TabGuard {
   private release: (() => void) | null = null;
-  private onYield: () => Promise<void> = async () => undefined;
+  private onYield: (() => Promise<void>) | null = null;
+  /** Another tab asked before this one could answer (it was still starting). */
+  private asked = false;
 
   constructor(
     private readonly locks: LockManagerLike,
@@ -36,7 +38,7 @@ export class TabGuard {
     private readonly report: (error: unknown) => void = (error) => console.error('saving before handing over failed:', error),
   ) {
     channel.onmessage = (event) => {
-      if (isTakeover(event.data) && this.release) this.yieldToOther().catch(this.report);
+      if (isTakeover(event.data) && this.release) this.yieldToOther();
     };
   }
 
@@ -44,9 +46,13 @@ export class TabGuard {
     return this.release !== null;
   }
 
-  /** Runs before this tab gives the lock away: save, then lock the vault. */
+  /**
+   * Runs before this tab gives the lock away: save, then lock the vault. Until it is set the lock is
+   * kept: given up without it, this tab would go on starting and write beside the other one.
+   */
   setYieldHandler(handler: () => Promise<void>): void {
     this.onYield = handler;
+    if (this.asked && this.release) this.yieldToOther();
   }
 
   /** Takes the lock if no other tab has it; true when this tab is now the active one. */
@@ -87,11 +93,9 @@ export class TabGuard {
     });
   }
 
-  private async yieldToOther(): Promise<void> {
-    try {
-      await this.onYield();
-    } finally {
-      this.release?.();
-    }
+  private yieldToOther(): void {
+    const save = this.onYield;
+    this.asked = !save;
+    save?.().catch(this.report).finally(() => this.release?.());
   }
 }

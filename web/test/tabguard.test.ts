@@ -79,6 +79,25 @@ describe('tab guard', () => {
     expect(await new TabGuard(locks, hub.channel()).acquire()).toBe(false);
   });
 
+  test('asked while it is still starting, a tab keeps the lock until it can save and close', async () => {
+    const locks = new FakeLocks();
+    const hub = new FakeHub();
+    const starting = new TabGuard(locks, hub.channel());
+    const other = new TabGuard(locks, hub.channel());
+    expect(await starting.acquire()).toBe(true);
+    const events: string[] = [];
+    const taken = other.takeOver().then(() => events.push('taken'));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(starting.active).toBe(true);
+    expect(other.active).toBe(false);
+    starting.setYieldHandler(async () => {
+      events.push('closed');
+    });
+    await taken;
+    expect(events).toEqual(['closed', 'taken']);
+    expect(starting.active).toBe(false);
+  });
+
   test('a failing yield handler still releases the lock', async () => {
     const locks = new FakeLocks();
     const hub = new FakeHub();
