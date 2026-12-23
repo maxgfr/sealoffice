@@ -77,8 +77,7 @@ class NewKey {
   async show(): Promise<void> {
     try {
       const stale = await this.rewriteLinks();
-      await recoveryKeyDialog(this.key);
-      await this.finish(stale);
+      await this.give(this.key, '', async () => stale);
     } finally {
       this.release();
     }
@@ -88,9 +87,8 @@ class NewKey {
   async resume(key: string): Promise<void> {
     this.release = holdLock();
     try {
-      await recoveryKeyDialog(key, RESUMED[this.change]);
       // After the click on Continue: since the reload, the browser may ask again before a file is written.
-      await this.finish(await this.rewriteLinks());
+      await this.give(key, RESUMED[this.change], () => this.rewriteLinks());
     } finally {
       this.release();
     }
@@ -100,16 +98,25 @@ class NewKey {
     return (await this.links?.rewriteAll(this.vault)) ?? [];
   }
 
-  private async finish(stale: string[]): Promise<void> {
-    if (stale.length > 0) {
-      const [title, oldKey] = this.change === 'protected'
-        ? ['Some linked files are not protected yet', 'which was stored in the clear']
-        : ['Some linked files keep the old key', 'which the old recovery key opens'];
-      await alert(title,
-        `The files on disk linked to these documents could not be rewritten: ${stale.join(', ')}. ` +
-        `They are still encrypted with the old library key, ${oldKey}. Open and save each document to rewrite its file.`);
-    }
-    await this.vault.keyShown();
+  /**
+   * Shows `key`, then the files `rewrite` could not rewrite. The last dialog
+   * closes only once `keyShown` is written: a page closed right after it does
+   * not show the key again, one closed before does.
+   */
+  private async give(key: string, why: string, rewrite: () => Promise<string[]>): Promise<void> {
+    let stale: string[] = [];
+    await recoveryKeyDialog(key, why, async () => {
+      stale = await rewrite();
+      if (stale.length === 0) await this.vault.keyShown();
+    });
+    if (stale.length === 0) return;
+    const [title, oldKey] = this.change === 'protected'
+      ? ['Some linked files are not protected yet', 'which was stored in the clear']
+      : ['Some linked files keep the old key', 'which the old recovery key opens'];
+    await alert(title,
+      `The files on disk linked to these documents could not be rewritten: ${stale.join(', ')}. ` +
+      `They are still encrypted with the old library key, ${oldKey}. Open and save each document to rewrite its file.`,
+      () => this.vault.keyShown());
   }
 }
 

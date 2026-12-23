@@ -112,6 +112,41 @@ describe('leaving a dialog while it changes the library key', () => {
   });
 });
 
+describe('the last dialog of a change of key closes once the library knows that the key was shown', () => {
+  for (const stale of [[], ['b.docx']]) {
+    test(stale.length === 0 ? 'the recovery key itself' : 'the list of the files that were not rewritten', async () => {
+      const written = deferred<void>();
+      let asked = 0;
+      const vault = vaultWith({
+        isProtected: false,
+        protect: async () => 'NEW-KEY',
+        keyShown: () => {
+          asked++;
+          return written.promise;
+        },
+      });
+      const done = protectDialog(vault, { rewriteAll: async () => stale } as unknown as DiskLinks);
+      await settle();
+      fill(page.dialog, { Passphrase: PASS, 'Repeat passphrase': PASS });
+      page.dialog.button('Protect').click();
+      await settle();
+      if (stale.length > 0) {
+        await storeKey('NEW-KEY');
+        expect(asked).toBe(0); // closed here, the page has yet to tell about the files
+      }
+      const last = page.dialog;
+      if (stale.length > 0) last.button('OK').click();
+      else await storeKey('NEW-KEY');
+      await settle();
+      expect(asked).toBe(1);
+      expect(last.open).toBe(true);
+      written.resolve();
+      expect(await done).toBe(true);
+      expect(last.open).toBe(false);
+    });
+  }
+});
+
 describe('the automatic lock during a change of key', () => {
   const IDLE_MS = 10 * 60_000;
   const HELD_MS = 2 * 60_000;

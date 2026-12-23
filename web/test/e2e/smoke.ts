@@ -703,9 +703,12 @@ async function main(): Promise<number> {
     await unlock(lost, PASSPHRASE);
     check.ok((await storeRecoveryKey(lost)) === unseenKey, 'a recovery key not stored before the page closed is shown again after the unlock');
     await dialog(lost).waitFor({ state: 'detached', timeout: 60_000 });
-    await lost.reload();
+    await lost.reload(); // at once: the dialog closes only when the library knows
+    const noticeLeft = 'sealoffice/new-key.json' in (await opfs(lost));
     await unlock(lost, PASSPHRASE);
-    check.ok((await dialog(lost).count()) === 0, 'a stored recovery key is not shown again');
+    const shownAgain = await lost.locator('dialog').allInnerTexts();
+    check.ok(!noticeLeft && shownAgain.length === 0,
+      `a stored recovery key is not shown again (new-key.json ${noticeLeft ? 'left' : 'gone'}; dialogs: ${shownAgain.map((t) => t.split('\n')[0]).join(', ') || 'none'})`);
     await lost.reload();
     await lost.getByRole('button', { name: 'Lost both? Delete everything and start over' }).click();
     const startOver = dialog(lost).getByRole('button', { name: 'Delete everything', exact: true });

@@ -4,7 +4,7 @@ import { download } from './exporter';
 import type { FlushResult } from './autosave';
 import { prfSupported, unlockWithPasskey } from './passkey';
 import { createLibrary, MIN_PASSPHRASE, sharedOriginRisk } from './protection';
-import { button, confirm, errorMessage, form, h, modal } from './ui';
+import { button, closeAfter, confirm, errorMessage, form, h, modal } from './ui';
 import { RECOVERY_KEY_PREFIX, recoveryKeyFile, type Vault } from './vault';
 
 export { MIN_PASSPHRASE };
@@ -181,11 +181,17 @@ export function createScreen(root: HTMLElement, vault: Vault): Promise<void> {
   });
 }
 
-/** Shows a new recovery key, after `why` if given, until the user confirms they stored it (no other way out). */
-export function recoveryKeyDialog(key: string, why = ''): Promise<void> {
-  return modal<void>('Recovery key', (close, body) => {
+/**
+ * Shows a new recovery key, after `why` if given, until the user confirms they
+ * stored it (no other way out). `done` runs then, before the dialog closes.
+ */
+export async function recoveryKeyDialog(key: string, why = '', done = async (): Promise<void> => undefined): Promise<void> {
+  await modal<Promise<void> | undefined>('Recovery key', (close, body) => {
     const stored = h('input', { id: 'recovery-stored', type: 'checkbox' });
-    const next = button('Continue', () => close(), 'primary');
+    const next = button('Continue', () => {
+      stored.disabled = true;
+      closeAfter(next, done, close);
+    }, 'primary');
     next.disabled = true;
     stored.addEventListener('change', () => {
       next.disabled = !stored.checked;

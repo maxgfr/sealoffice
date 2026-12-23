@@ -228,12 +228,25 @@ export async function busy<T>(title: string, text: string, task: (signal: AbortS
   }
 }
 
-export function alert(title: string, text: string): Promise<void> {
-  return modal<void>(title, (close, body) => {
-    const ok = button('OK', () => close(), 'primary');
+/**
+ * Runs `work` for the click on `el`, then closes the dialog `el` is in: once a
+ * dialog is gone, what it stands for is done, even if the page closes right
+ * then. The dialog rejects if `work` does.
+ */
+export function closeAfter(el: HTMLButtonElement, work: () => Promise<void>, close: (done: Promise<void>) => void): void {
+  el.disabled = true;
+  el.textContent = 'Saving…';
+  const done = work();
+  void done.catch(() => undefined).then(() => close(done));
+}
+
+/** Shows `text`; with `done`, OK is the only way out, and runs it before the dialog closes. */
+export async function alert(title: string, text: string, done?: () => Promise<void>): Promise<void> {
+  await modal<Promise<void> | undefined>(title, (close, body) => {
+    const ok = button('OK', () => (done ? closeAfter(ok, done, close) : close(undefined)), 'primary');
     body.append(h('p', {}, text), h('div', { class: 'actions' }, ok));
     queueMicrotask(() => ok.focus());
-  }, undefined);
+  }, undefined, done === undefined);
 }
 
 /** Asks for one file from disk; null when the user cancels. */
