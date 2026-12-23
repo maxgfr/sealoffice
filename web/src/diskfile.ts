@@ -161,6 +161,11 @@ export async function pickSaveTarget(suggestedName: string): Promise<DiskHandle 
 export class IdbHandleStore implements HandleStore {
   private db: Promise<IDBDatabase> | null = null;
 
+  /** Forgets every link. */
+  async clear(): Promise<void> {
+    await this.request('readwrite', (s) => s.clear());
+  }
+
   async get(id: string): Promise<DiskHandle | undefined> {
     const value: unknown = await this.request('readonly', (s) => s.get(id));
     return value === undefined ? undefined : (value as DiskHandle);

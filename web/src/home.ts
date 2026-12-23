@@ -7,6 +7,7 @@ import { type DocActions, LIVE_PRIVACY } from './docactions';
 import { canExport, DOWNLOAD_FORMATS } from './exporter';
 import { fileIcon, icon } from './icons';
 import { ACCEPT } from './importer';
+import { SORT_SETTING, VIEW_SETTING } from './localsettings';
 import {
   button, formatRelative, formatSize, h, type MenuItem, menuButton, modal, pickLocalFiles, searchKey, select,
 } from './ui';
@@ -22,8 +23,6 @@ export const NEW_KINDS: { kind: BlankKind; label: string; name: string }[] = [
 
 type SortOrder = 'modified' | 'name' | 'size';
 type ViewMode = 'grid' | 'list';
-const SORT_SETTING = 'sealoffice-sort';
-const VIEW_SETTING = 'sealoffice-view';
 /** Folder filter values besides a folder name. */
 const ALL = '\0all';
 const TOP = '\0top';

@@ -3,6 +3,8 @@
 import { download, rescueButton } from './exporter';
 import type { NamedBytes } from './importer';
 import type { FlushResult } from './autosave';
+import { diskLinksSupported, IdbHandleStore } from './diskfile';
+import { forgetSettings, IDLE_SETTING } from './localsettings';
 import { prfSupported, unlockWithPasskey } from './passkey';
 import { createLibrary, MIN_PASSPHRASE, sharedOriginRisk } from './protection';
 import { alert, button, closeAfter, confirm, copyText, errorMessage, form, h, modal } from './ui';
@@ -10,7 +12,6 @@ import { RECOVERY_KEY_PREFIX, recoveryKeyFile, type Vault } from './vault';
 
 export { MIN_PASSPHRASE };
 const HIDDEN_LOCK_MS = 2 * 60 * 1000;
-const IDLE_SETTING = 'sealoffice-idle-minutes';
 const DEFAULT_IDLE_MINUTES = 10;
 /** How long `holdLock` puts off the automatic lock, and the handover to another tab, where someone is waiting. */
 export const LOCK_HELD_MS = 2 * 60 * 1000;
@@ -458,22 +459,31 @@ async function startOverDialog(vault: Vault, root: HTMLElement): Promise<boolean
     ready: (v) => v.confirm === 'DELETE',
   });
   if (!values) return false;
-  await vault.wipe();
+  await wipe(vault);
   await createScreen(root, vault);
   return true;
+}
+
+/** Erases the library, then what the browser keeps beside it: the links to files on disk (their names) and the settings. */
+async function wipe(vault: Vault): Promise<void> {
+  await vault.wipe();
+  forgetSettings();
+  if (!diskLinksSupported()) return;
+  await new IdbHandleStore().clear().catch((error: unknown) => console.warn('could not forget the linked files:', error));
 }
 
 export async function wipeDialog(vault: Vault): Promise<void> {
   const values = await form({
     title: 'Delete all documents',
-    text: 'This permanently deletes every document, its history and the library key from this browser. Type DELETE to confirm.',
+    text: 'This permanently deletes every document, its history, the library key and the settings from this browser. ' +
+      'Documents linked to files on disk keep those files. Type DELETE to confirm.',
     fields: [{ name: 'confirm', label: 'Confirmation' }],
     submit: 'Delete everything',
     danger: true,
     validate: (v) => (v.confirm === 'DELETE' ? null : 'Type DELETE in capital letters.'),
   });
   if (values) {
-    await vault.wipe();
+    await wipe(vault);
     location.reload();
   }
 }

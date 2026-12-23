@@ -2,6 +2,7 @@
 // What the home screen's and the app bar's actions leave the user with when
 // the browser refuses something.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from 'bun:test';
+import { type DiskHandle, DiskLinks } from '../src/diskfile';
 import { DocActions } from '../src/docactions';
 import { MemoryStore } from '../src/store';
 import { Vault } from '../src/vault';
@@ -56,4 +57,29 @@ test('a share link the browser does not copy is there in full, selected', async 
   } finally {
     Reflect.deleteProperty(navigator, 'clipboard');
   }
+});
+
+test('a deleted document leaves no link to its file on disk behind', async () => {
+  const { vault, actions } = await library();
+  const handles = new Map<string, DiskHandle>();
+  const links = new DiskLinks({
+    get: async (id) => handles.get(id),
+    put: async (id, handle) => void handles.set(id, handle),
+    delete: async (id) => void handles.delete(id),
+    keys: async () => [...handles.keys()],
+  }, vault, crypto);
+  actions.attachDiskLinks(links);
+  const doc = await vault.write('a.docx', new Uint8Array([1]));
+  await links.link(doc.id, {
+    name: 'a.docx.pqb',
+    getFile: async () => new Blob(),
+    createWritable: async () => ({ write: async () => undefined, close: async () => undefined }),
+  }, new Uint8Array([1]));
+  expect(handles.size).toBe(1);
+  const done = actions.deleteDoc(doc);
+  const dialog = await dialogWith('Its file on disk stays');
+  dialog.button('Delete').click();
+  expect(await done).toBe(true);
+  expect(vault.list()).toEqual([]);
+  expect(handles.size).toBe(0);
 });

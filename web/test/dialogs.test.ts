@@ -2,7 +2,7 @@
 // The dialogs that change the library key: what a cancel, a forced close or a
 // failure leaves the user with.
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { recoveryKeyDialog, startAutoLock } from '../src/lock';
+import { recoveryKeyDialog, startAutoLock, wipeDialog } from '../src/lock';
 import { changePassphraseDialog, protectDialog, settingsDialog } from '../src/settings';
 import type { DiskLinks } from '../src/diskfile';
 import type { DocActions } from '../src/docactions';
@@ -280,4 +280,20 @@ test('the recovery key stays on screen when the browser closes its dialog', asyn
   await settle();
   await storeKey('NEW-KEY');
   await done;
+});
+
+test('deleting everything forgets this site\'s settings, and leaves those of the other sites of the origin', async () => {
+  const kept = new Map([['sealoffice-idle-minutes', '30'], ['sealoffice-sort', 'name'], ['sealoffice-view', 'list'], ['other-site', 'theirs']]);
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { removeItem: (key: string) => kept.delete(key) } });
+  try {
+    const done = wipeDialog(vaultWith({ wipe: async () => undefined }));
+    await settle();
+    fill(page.dialog, { Confirmation: 'DELETE' });
+    page.dialog.button('Delete everything').click();
+    await done;
+    expect([...kept.keys()]).toEqual(['other-site']);
+    expect(page.reloads).toBe(1);
+  } finally {
+    Reflect.deleteProperty(globalThis, 'localStorage');
+  }
 });

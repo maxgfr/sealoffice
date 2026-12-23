@@ -238,8 +238,10 @@ export class DocActions {
       const values = await form({
         title: 'Decrypt file',
         text: byPassphrase
-          ? `"${handle.name}" is not encrypted to this library's key. Enter its passphrase.`
-          : `"${handle.name}" is not encrypted to this library's key. Paste the secret key it was encrypted to.`,
+          ? `"${handle.name}" is not encrypted to this library's key. Enter its passphrase. The file is then linked: it is ` +
+            'encrypted again to this library, and the passphrase no longer opens it. To keep it as it is, cancel and use Import.'
+          : `"${handle.name}" is not encrypted to this library's key. Paste the secret key it was encrypted to. The file is then ` +
+            'linked: it is encrypted again to this library, and that key no longer opens it. To keep it as it is, cancel and use Import.',
         fields: [{ name: 'secret', label: byPassphrase ? 'Passphrase' : 'Secret key', type: 'password' }],
         submit: 'Decrypt',
         validate: (v) => {
@@ -255,7 +257,11 @@ export class DocActions {
     checkDocument({ name, bytes: plain });
     const entry = await this.vault.write(this.vault.uniqueName(name), plain);
     // From now on the file holds what the library holds, encrypted to the library key.
-    await links.link(entry.id, handle, plain);
+    await links.link(entry.id, handle, plain).catch((error: unknown) => {
+      console.error(error);
+      return alert('Linked file not updated',
+        `"${entry.name}" is in the library, but its file on disk was not rewritten: ${errorMessage(error)}`);
+    });
     return entry;
   }
 
@@ -490,9 +496,17 @@ export class DocActions {
 
   /** Deletes `entry` after asking; true when deleted. */
   async deleteDoc(entry: DocEntry): Promise<boolean> {
-    if (!(await confirm(`Delete "${entry.name}"?`, 'The document and its history are removed from the library for good.', 'Delete', true))) return false;
-    await this.vault.remove(entry.id);
+    const linked = this.links?.isLinked(entry.id) ? ' Its file on disk stays, with the last saved version.' : '';
+    if (!(await confirm(`Delete "${entry.name}"?`, `The document and its history are removed from the library for good.${linked}`, 'Delete', true))) return false;
+    await this.remove(entry.id);
     return true;
+  }
+
+  /** Deletes document `id`, and what the browser kept of its file on disk (its name, among others). */
+  private async remove(id: string): Promise<void> {
+    await this.vault.remove(id);
+    if (!this.links?.isLinked(id)) return;
+    await this.links.unlink(id).catch((error: unknown) => console.warn('could not forget the linked file:', error));
   }
 
   /** Deletes a locked `entry` whose passphrase is lost, after a no-recovery warning; true when deleted. */
@@ -507,7 +521,7 @@ export class DocActions {
       acknowledge: 'I understand that this document cannot be recovered',
     });
     if (!values) return false;
-    await this.vault.remove(entry.id);
+    await this.remove(entry.id);
     return true;
   }
 
