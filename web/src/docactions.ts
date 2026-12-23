@@ -439,11 +439,11 @@ export class DocActions {
             if (!(await confirm('Restore this version?', 'It becomes the current version; the current one is kept in the history.', 'Restore'))) return;
             const restored = await this.vault.restoreVersion(entry.id, version.blob);
             const bytes = await this.vault.read(restored.id);
-            await this.links?.write(restored.id, bytes);
             // The open document was saved above; show the restored bytes in its place.
             if (this.session && this.session.currentId() === entry.id) {
               this.session.open({ id: restored.id, name: restored.name, bytes });
             }
+            await this.rewriteLink(entry, 'has its earlier version back');
             close(true);
           }), 'primary'),
         ),
@@ -550,12 +550,12 @@ export class DocActions {
         if (v.secret !== v.repeat) return 'The passphrases do not match.';
         secret = v.secret ?? '';
         await this.vault.lockDoc(entry.id, secret);
-        // A linked file is rewritten for the document key: no library-key copy stays on disk.
-        await this.rewriteLink(entry.id);
         return null;
       },
     });
     if (!values) return false;
+    // A linked file is rewritten for the document key: no library-key copy stays on disk.
+    await this.rewriteLink(entry, 'is locked', ' Until then the library key still opens that file.');
     // The document on screen keeps saving: its key stays in memory until Home or a reload.
     if (this.session?.editing() === entry.id && !this.vault.isDocOpen(entry.id)) await this.vault.openDoc(entry.id, secret);
     return true;
@@ -571,11 +571,12 @@ export class DocActions {
       submit: 'Remove lock',
       validate: async (v) => {
         await this.vault.removeDocLock(entry.id, v.secret ?? '');
-        await this.rewriteLink(entry.id);
         return null;
       },
     });
-    return values !== null;
+    if (!values) return false;
+    await this.rewriteLink(entry, 'is no longer locked', ' Until then nothing opens that file.');
+    return true;
   }
 
   /** Imports each file (into `folder`), then reports what happened to each one. */
@@ -623,9 +624,20 @@ export class DocActions {
     });
   }
 
-  /** Rewrites the linked disk file of `id`, if any, for the key its document now has. */
-  private async rewriteLink(id: string): Promise<void> {
-    if (this.links?.isLinked(id)) await this.links.write(id, await this.vault.read(id));
+  /**
+   * Rewrites the linked disk file of a document, if any, with that document as it now is. What was `done` to the document
+   * stays done when the file cannot be written (the browser asks for the permission again): said, never thrown.
+   */
+  private async rewriteLink({ id, name }: DocEntry, done: string, meanwhile = ''): Promise<void> {
+    const links = this.links;
+    if (!links?.isLinked(id)) return;
+    try {
+      await links.write(id, await this.vault.read(id));
+    } catch (error) {
+      console.error(error);
+      await alert('Linked file not updated', `"${name}" ${done}, but its file on disk was not rewritten: ` +
+        `${errorMessage(error)}. Open and save the document to rewrite it.${meanwhile}`);
+    }
   }
 
   private requireEntry(id: string): DocEntry {

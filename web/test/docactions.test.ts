@@ -2,10 +2,11 @@
 // What the home screen's and the app bar's actions leave the user with when
 // the browser refuses something.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from 'bun:test';
+import type { Autosaver } from '../src/autosave';
 import { type DiskHandle, DiskLinks } from '../src/diskfile';
 import { DocActions } from '../src/docactions';
 import { MemoryStore } from '../src/store';
-import { Vault } from '../src/vault';
+import { type DocEntry, Vault } from '../src/vault';
 import { FakePage, settle } from './dom';
 import { crypto } from './seal';
 
@@ -82,4 +83,82 @@ test('a deleted document leaves no link to its file on disk behind', async () =>
   expect(await done).toBe(true);
   expect(vault.list()).toEqual([]);
   expect(handles.size).toBe(0);
+});
+
+/** A file on disk the browser no longer lets the page write, as after a reload; `refusing` can change. */
+function diskFile(): { handle: DiskHandle; refusing: boolean } {
+  const file = {
+    refusing: false,
+    handle: {
+      name: 'a.docx.pqb',
+      getFile: async () => new Blob(),
+      createWritable: async () => ({ write: async () => undefined, close: async () => undefined }),
+      queryPermission: async (): Promise<PermissionState> => (file.refusing ? 'prompt' : 'granted'),
+      requestPermission: async (): Promise<PermissionState> => (file.refusing ? 'denied' : 'granted'),
+    },
+  };
+  return file;
+}
+
+async function linkedLibrary(): Promise<{ vault: Vault; actions: DocActions; file: { refusing: boolean }; id: string }> {
+  const { vault, actions } = await library();
+  const handles = new Map<string, DiskHandle>();
+  const links = new DiskLinks({
+    get: async (id) => handles.get(id),
+    put: async (id, handle) => void handles.set(id, handle),
+    delete: async (id) => void handles.delete(id),
+    keys: async () => [...handles.keys()],
+  }, vault, crypto);
+  actions.attachDiskLinks(links);
+  const { id } = await vault.write('a.docx', new Uint8Array([1]));
+  const file = diskFile();
+  await links.link(id, file.handle, new Uint8Array([1]));
+  return { vault, actions, file, id };
+}
+
+const entryOf = (vault: Vault, id: string): DocEntry => {
+  const entry = vault.entry(id);
+  if (!entry) throw new Error('no such document');
+  return entry;
+};
+
+test('a lock put on or taken off is reported as done when only the linked file could not follow', async () => {
+  const { vault, actions, file, id } = await linkedLibrary();
+  file.refusing = true;
+  const locked = actions.lockDoc(entryOf(vault, id));
+  const lock = await dialogWith('There is no recovery');
+  for (const label of ['Document passphrase', 'Repeat document passphrase']) lock.field(label).value = 'a passphrase';
+  lock.check('I understand that a forgotten passphrase cannot be recovered');
+  lock.button('Lock').click();
+  (await dialogWith('no permission to write')).button('OK').click();
+  expect(await locked).toBe(true);
+  expect(entryOf(vault, id).lock).toBeDefined();
+
+  const removed = actions.removeLock(entryOf(vault, id));
+  const remove = await dialogWith('Remove the lock');
+  remove.field('Document passphrase').value = 'a passphrase';
+  remove.button('Remove lock').click();
+  (await dialogWith('no permission to write')).button('OK').click();
+  expect(await removed).toBe(true);
+  expect(entryOf(vault, id).lock).toBeUndefined();
+});
+
+test('a restored version is shown in the editor even when the linked file could not follow', async () => {
+  const { vault, actions, file, id } = await linkedLibrary();
+  await vault.write('a.docx', new Uint8Array([2]), id);
+  const shown: number[][] = [];
+  actions.attachEditor({
+    autosaver: { flush: async () => 'clean' } as unknown as Autosaver,
+    currentId: () => id,
+    editing: () => id,
+    unsaved: () => null,
+    open: (doc) => void shown.push([...doc.bytes]),
+  });
+  file.refusing = true;
+  const done = actions.history(entryOf(vault, id));
+  (await dialogWith('Version history')).button('Restore').click();
+  (await dialogWith('Restore this version?')).button('Restore').click();
+  (await dialogWith('no permission to write')).button('OK').click();
+  expect(await done).toBe(true);
+  expect(shown).toEqual([[1]]);
 });
