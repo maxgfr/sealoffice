@@ -142,6 +142,7 @@ describe('tab guard', () => {
     // Web Locks hand a released lock over asynchronously.
     await new Promise((resolve) => setTimeout(resolve, 0));
     const home = new TabGuard(locks, hub.channel());
+    home.setYieldHandler(async () => undefined);
     expect(await home.acquire()).toBe(true);
     await new TabGuard(locks, hub.channel()).takeOver().catch(() => undefined);
     await new Promise((resolve) => setTimeout(resolve, 5));
