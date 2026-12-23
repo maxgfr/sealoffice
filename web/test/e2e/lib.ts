@@ -50,7 +50,10 @@ export function launch(): Promise<Browser> {
   return chromium.launch({
     channel: 'chrome',
     headless: process.env.HEADED !== '1',
-    args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-angle=metal'],
+    args: process.platform === 'darwin'
+      ? ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-angle=metal']
+      // A machine without a graphics card, a CI runner: WebGPU computed on the processor.
+      : ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
   });
 }
 
