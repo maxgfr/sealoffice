@@ -29,6 +29,25 @@ export function detect(bytes: Uint8Array, seal: SealCrypto): FileKind {
   return 'unknown';
 }
 
+/**
+ * Whether `bytes` is a zip package with its end: Office files are, and one cut
+ * short (a download that stopped) has its start but not its directory, which
+ * comes last, before a comment of at most 65535 bytes.
+ */
+export function isWholePackage(bytes: Uint8Array): boolean {
+  if (!(bytes[0] === 0x50 && bytes[1] === 0x4b)) return false;
+  for (let i = bytes.length - 22; i >= 0 && i >= bytes.length - 22 - 0xffff; i--) {
+    if (bytes[i] === 0x50 && bytes[i + 1] === 0x4b && bytes[i + 2] === 0x05 && bytes[i + 3] === 0x06) return true;
+  }
+  return false;
+}
+
+/** Throws when `file` cannot be the document its name says; the editor would open nothing. */
+export function checkDocument({ name, bytes }: NamedBytes): void {
+  if (extension(name) === 'csv' || isWholePackage(bytes)) return;
+  throw new Error(`"${name}" is damaged or incomplete, or it is not a ${extension(name)} file`);
+}
+
 export function extension(name: string): string {
   const dot = name.lastIndexOf('.');
   return dot < 0 ? '' : name.slice(dot + 1).toLowerCase();
@@ -61,6 +80,9 @@ export type AskSecret = (request: { kind: SecretKind; fileName: string }) => Pro
 export async function importFile(file: NamedBytes, seal: SealCrypto, ask: AskSecret): Promise<ImportedFile | null> {
   let { name, bytes } = file;
   const kind = detect(bytes, seal);
+  if (/\.tar( ?\(\d+\))?\.pqb$/i.test(name)) {
+    throw new Error(`"${name}" is a backup of a library: use "Restore a backup…" in Settings`);
+  }
   if (kind === 'passphrase' || kind === 'sealed') {
     const secret = await ask({ kind: kind === 'sealed' ? 'secret-key' : 'passphrase', fileName: name });
     if (secret === null) return null;
@@ -75,6 +97,7 @@ export async function importFile(file: NamedBytes, seal: SealCrypto, ask: AskSec
     if (password === null) return null;
     return { name, bytes: seal.office_decrypt(bytes, password), officePassword: password };
   }
+  checkDocument({ name, bytes });
   return { name, bytes };
 }
 

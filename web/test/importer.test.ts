@@ -88,6 +88,24 @@ describe('importer', () => {
     expect(asks).toEqual(['passphrase', 'office-password']);
   });
 
+  test('refuses a file cut short or that is not what its name says', async () => {
+    const cut = { name: 'cut.docx', bytes: docx.slice(0, docx.length - 1000) };
+    await expect(importFile(cut, crypto, never)).rejects.toThrow('"cut.docx" is damaged or incomplete');
+    await expect(importFile({ name: 'old.docx', bytes: new TextEncoder().encode('not a package') }, crypto, never)).rejects.toThrow('not a docx file');
+    await expect(importFile({ name: 'empty.xlsx', bytes: new Uint8Array() }, crypto, never)).rejects.toThrow('damaged or incomplete');
+    // A sheet of text has no package.
+    expect((await importFile({ name: 'a.csv', bytes: new TextEncoder().encode('a,b') }, crypto, never))?.name).toBe('a.csv');
+    // The end of the package can be followed by a comment.
+    const commented = new Uint8Array(docx.length + 300);
+    commented.set(docx);
+    expect((await importFile({ name: 'a.docx', bytes: commented }, crypto, never))?.name).toBe('a.docx');
+  });
+
+  test('a backup picked as a document is sent to Restore before a passphrase is asked', async () => {
+    const backup = { name: 'sealoffice-backup-2026-01-05.tar.pqb', bytes: crypto.encrypt_passphrase(docx, 'pw') };
+    await expect(importFile(backup, crypto, never)).rejects.toThrow('Restore a backup');
+  });
+
   test('rejects unsupported names', async () => {
     expect(isDocumentName('a.DOCX')).toBe(true);
     expect(isDocumentName('a.pdf')).toBe(false);

@@ -9,7 +9,7 @@ import { type DiskLinks, pickEncryptedFile, pickSaveTarget } from './diskfile';
 import { ENCRYPTED_EXTENSION, type SealCrypto } from './crypto';
 import { canOfficeProtect, download, downloadPdf, exportDocument, type ExportFormat, rescueButton } from './exporter';
 import {
-  decryptFile, extension, importFile, isDocumentName, type NamedBytes, withoutEncryptedExtension, type AskSecret,
+  checkDocument, decryptFile, extension, importFile, isDocumentName, type NamedBytes, withoutEncryptedExtension, type AskSecret,
 } from './importer';
 import { newSessionSecrets } from './live/protocol';
 import { canPdf, isAbort } from './pdf';
@@ -252,6 +252,7 @@ export class DocActions {
     if (plain === null) return null;
     const name = withoutEncryptedExtension(handle.name);
     if (!isDocumentName(name)) throw new Error(`"${name}" is not a supported document`);
+    checkDocument({ name, bytes: plain });
     const entry = await this.vault.write(this.vault.uniqueName(name), plain);
     // From now on the file holds what the library holds, encrypted to the library key.
     await links.link(entry.id, handle, plain);
