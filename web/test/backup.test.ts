@@ -73,6 +73,28 @@ describe('backup', () => {
     expect(vault.list().map((e) => e.name).sort()).toEqual(['a (2).docx', 'a.docx', 'Été (2).xlsx', 'Été.xlsx'].sort());
   }, 30_000);
 
+  test('one damaged document does not keep the others out of the backup', async () => {
+    const store = new MemoryStore();
+    const vault = new Vault(store, crypto);
+    await vault.createUnprotected();
+    await vault.write('good.docx', bytes('good'));
+    const gone = await vault.write('gone.docx', bytes('gone'));
+    const altered = await vault.write('altered.docx', bytes('altered'));
+    await vault.lockDoc(altered.id, 'doc pass');
+    await store.delete(gone.blob);
+    await store.put(vault.entry(altered.id)?.blob ?? '', bytes('not what was written'));
+    const leftOut: string[] = [];
+    const backup = await createBackup(vault, 'pw', crypto, new Date(), (name) => leftOut.push(name));
+    expect(leftOut.sort()).toEqual(['altered.docx', 'gone.docx']);
+    expect(openBackup(backup.bytes, 'pw', crypto).map((d) => d.name)).toEqual(['good.docx']);
+    // A library locked meanwhile is no damaged document: no short backup is made of it.
+    const other = await vaultWith();
+    const locking = createBackup(other, 'pw', crypto, new Date(), (name) => leftOut.push(name));
+    other.lock();
+    await expect(locking).rejects.toThrow();
+    expect(leftOut).toHaveLength(2);
+  }, 60_000);
+
   test('restoring into a new vault leaves nothing behind on failure', async () => {
     const backup = (await createBackup(await vaultWith(), 'backup pw', crypto)).bytes;
     const store = new MemoryStore();

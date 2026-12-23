@@ -380,7 +380,15 @@ export class DocActions {
       },
     });
     if (!values) return;
-    download(await createBackup(this.vault, values.secret ?? '', this.seal));
+    const leftOut: string[] = [];
+    const file = await createBackup(this.vault, values.secret ?? '', this.seal, new Date(), (name) => leftOut.push(name));
+    if (leftOut.length > 0 && leftOut.length === this.vault.list().length) {
+      throw new Error(`no document could be read from storage (${leftOut.join(', ')}): there is nothing to back up`);
+    }
+    download(file);
+    if (leftOut.length === 0) return;
+    await alert('The backup is not complete', `It holds the other documents, but not ${leftOut.map((name) => `"${name}"`).join(', ')}: ` +
+      `the stored copy is damaged or missing. An earlier version in ${leftOut.length === 1 ? 'its' : 'their'} history may still open.`);
   }
 
   /** Adds the documents of a backup to the library; true when some were added. */

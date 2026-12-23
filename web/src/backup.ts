@@ -7,7 +7,7 @@
 import type { SealCrypto } from './crypto';
 import type { NamedBytes } from './importer';
 import { readTar, writeTar, type TarFile } from './tar';
-import type { DocEntry, DocMeta } from './vault';
+import { DamagedDocError, type DocEntry, type DocMeta } from './vault';
 
 const ROOT = 'sealoffice-backup';
 const MANIFEST = `${ROOT}/manifest.json`;
@@ -51,15 +51,33 @@ export function backupFileName(date = new Date()): string {
   return `sealoffice-backup-${day}.tar.pqb`;
 }
 
-/** Every document's current version, encrypted with `passphrase`. */
-export async function createBackup(vault: BackupVault, passphrase: string, seal: SealCrypto, date = new Date()): Promise<NamedBytes> {
+/**
+ * Every document's current version, encrypted with `passphrase`. A document
+ * whose stored bytes are damaged is left out and named to `leftOut`; without
+ * it, one is an error.
+ */
+export async function createBackup(
+  vault: BackupVault,
+  passphrase: string,
+  seal: SealCrypto,
+  date = new Date(),
+  leftOut?: (name: string) => void,
+): Promise<NamedBytes> {
   if (passphrase.length === 0) throw new Error('empty passphrase');
   const docs: ManifestDoc[] = [];
   const files: TarFile[] = [];
   for (const [n, entry] of vault.list().entries()) {
     const file = `${ROOT}/files/${n + 1}-${entry.name}`;
-    const locked = entry.lock ? await vault.exportLocked(entry.id) : null;
-    const content = locked ? locked.ciphertext : await vault.read(entry.id);
+    let locked: { wrapped: string; ciphertext: Uint8Array } | null;
+    let content: Uint8Array;
+    try {
+      locked = entry.lock ? await vault.exportLocked(entry.id) : null;
+      content = locked ? locked.ciphertext : await vault.read(entry.id);
+    } catch (error) {
+      if (!leftOut || !(error instanceof DamagedDocError)) throw error;
+      leftOut(entry.name);
+      continue;
+    }
     files.push({ name: file, bytes: content, modified: entry.modified });
     docs.push({
       file,

@@ -121,6 +121,9 @@ export class LibraryReplacedError extends Error {
   }
 }
 
+/** A stored document whose bytes are gone or altered; the others are fine. */
+export class DamagedDocError extends Error {}
+
 /** A locked document whose key is not in memory; `openDoc` first. */
 export class DocLockedError extends Error {
   constructor() {
@@ -628,8 +631,8 @@ export class Vault {
       const entry = this.findEntry(id);
       if (!entry.lock) throw new Error('this document is not locked');
       const ciphertext = await this.store.get(entry.blob);
-      if (!ciphertext) throw new Error(`"${entry.name}" is missing from storage`);
-      if (this.seal.sha256_hex(ciphertext) !== entry.sha256) throw new Error(`"${entry.name}" failed its integrity check`);
+      if (!ciphertext) throw new DamagedDocError(`"${entry.name}" is missing from storage`);
+      if (this.seal.sha256_hex(ciphertext) !== entry.sha256) throw new DamagedDocError(`"${entry.name}" failed its integrity check`);
       return { wrapped: entry.lock.wrapped, ciphertext };
     });
   }
@@ -834,9 +837,9 @@ export class Vault {
 
   private async readBlob(identity: SealIdentity, label: string, ref: { blob: string; sha256: string }): Promise<Uint8Array> {
     const blob = await this.store.get(ref.blob);
-    if (!blob) throw new Error(`${label} is missing from storage`);
+    if (!blob) throw new DamagedDocError(`${label} is missing from storage`);
     if (this.seal.sha256_hex(blob) !== ref.sha256) {
-      throw new Error(`${label} failed its integrity check`);
+      throw new DamagedDocError(`${label} failed its integrity check`);
     }
     return identity.decrypt(blob);
   }
