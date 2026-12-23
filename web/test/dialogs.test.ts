@@ -60,6 +60,20 @@ describe('leaving a dialog while it changes the library key', () => {
     expect(await done).toBe(true);
   });
 
+  test('Escape does not reach the dialog below while the work goes on', async () => {
+    const work = deferred<string | null>();
+    const done = form({ title: 'Work', fields: [], submit: 'Go', validate: () => work.promise });
+    await settle();
+    expect(page.press('Escape')).toBe(true);
+    page.dialog.button('Go').click();
+    await settle();
+    expect(page.press('Escape')).toBe(false);
+    expect(page.press('Tab')).toBe(true);
+    work.resolve(null);
+    await done;
+    expect(page.press('Escape')).toBe(true);
+  });
+
   test('protecting goes on, and the recovery key is shown', async () => {
     const change = deferred<string>();
     const done = protectDialog(vaultWith({ isProtected: false, protect: () => change.promise }), null);

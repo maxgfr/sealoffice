@@ -165,6 +165,11 @@ export class FakePage {
     this.events.dispatchEvent(new Event(type));
   }
 
+  /** The user presses `key`; false when the page keeps the browser from acting on it. */
+  press(key: string): boolean {
+    return this.events.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key }));
+  }
+
   /** Runs the last timer set for `ms`; throws when there is none. */
   fire(ms: number): void {
     const timer = this.timers.findLast((t) => t.ms === ms);

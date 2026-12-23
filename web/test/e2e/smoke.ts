@@ -289,7 +289,7 @@ async function main(): Promise<number> {
     const beforeSave = docFiles(await opfs(page)).length;
     await typeInEditor(page, ' again');
     await page.waitForTimeout(500);
-    await page.keyboard.press('Meta+S');
+    await page.keyboard.press('ControlOrMeta+S');
     check.ok(await waitForDocs(page, (f) => docFiles(f).length === beforeSave + 1), '⌘S writes a new blob and keeps the previous one as a version');
 
     // About from the ⋯ menu.

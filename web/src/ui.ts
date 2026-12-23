@@ -52,15 +52,21 @@ export function modal<T>(
     const close = (value: T): void => {
       if (settled) return;
       settled = true;
+      document.removeEventListener('keydown', holdEscape, true);
       dialog.close();
       dialog.remove();
       resolve(value);
     };
+    // Pressed again and again, Escape would go through this dialog and close the one below it.
+    const holdEscape = (event: KeyboardEvent): void => {
+      if (kept && event.key === 'Escape') event.preventDefault();
+    };
+    document.addEventListener('keydown', holdEscape, true);
     dialog.addEventListener('cancel', (event) => {
       event.preventDefault();
       if (!kept) close(cancelValue);
     });
-    // A browser can close the dialog whatever `cancel` said (Chrome, on a second Escape).
+    // A browser can close the dialog whatever `cancel` said (Chrome on Android, on a second Back).
     dialog.addEventListener('close', () => {
       if (settled) return;
       if (kept) dialog.showModal();
