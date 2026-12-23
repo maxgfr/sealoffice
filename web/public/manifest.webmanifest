@@ -1,0 +1,14 @@
+{
+  "id": "/sealoffice/",
+  "name": "sealoffice",
+  "short_name": "sealoffice",
+  "description": "Word, Excel and PowerPoint files edited in the browser, encrypted on your device.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f5f7",
+  "theme_color": "#2456c7",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

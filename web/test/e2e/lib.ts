@@ -20,6 +20,7 @@ const MIME: Record<string, string> = {
   txt: 'text/plain; charset=utf-8',
   png: 'image/png',
   svg: 'image/svg+xml',
+  webmanifest: 'application/manifest+json',
   ttf: 'font/ttf',
   otf: 'font/otf',
   woff2: 'font/woff2',
