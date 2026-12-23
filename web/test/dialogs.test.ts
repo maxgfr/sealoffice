@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The dialogs that change the library key: what a cancel, a forced close or a
+// failure leaves the user with.
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { recoveryKeyDialog } from '../src/lock';
+import { changePassphraseDialog, protectDialog, settingsDialog } from '../src/settings';
+import type { DocActions } from '../src/docactions';
+import { form } from '../src/ui';
+import type { Vault } from '../src/vault';
+import { deferred, type FakeElement, FakePage, settle } from './dom';
+
+const PASS = 'a long passphrase';
+let page: FakePage;
+let restore: () => void;
+beforeEach(() => {
+  page = new FakePage();
+  restore = page.install();
+});
+afterEach(() => restore());
+
+const vaultWith = (parts: Record<string, unknown>): Vault =>
+  ({ isProtected: true, passkey: async () => null, keyShown: async () => undefined, close: async () => undefined, ...parts }) as unknown as Vault;
+
+function fill(dialog: FakeElement, values: Record<string, string>): void {
+  for (const [label, value] of Object.entries(values)) dialog.field(label).value = value;
+}
+
+/** Everything a user can do to get out of a dialog. */
+async function tryToLeave(dialog: FakeElement): Promise<void> {
+  dialog.button('Cancel').click();
+  dialog.dispatch('cancel'); // Escape
+  dialog.close(); // Escape again: the browser closes the dialog without asking
+  await settle();
+}
+
+async function storeKey(key: string): Promise<void> {
+  expect(page.dialog.textContent).toContain(key);
+  page.dialog.check('I have stored the recovery key');
+  page.dialog.button('Continue').click();
+  await settle();
+}
+
+describe('leaving a dialog while it changes the library key', () => {
+  test('a passphrase change goes on, and the new recovery key is shown', async () => {
+    const change = deferred<string>();
+    const done = changePassphraseDialog(vaultWith({ changePassphrase: () => change.promise }), null);
+    await settle();
+    const dialog = page.dialog;
+    fill(dialog, { 'Current passphrase': 'old one', 'New passphrase': PASS, 'Repeat new passphrase': PASS });
+    dialog.button('Change').click();
+    await settle();
+    await tryToLeave(dialog);
+    expect(page.dialog).toBe(dialog);
+    expect(dialog.button('Cancel').disabled).toBe(true);
+    expect(dialog.textContent).toContain('can no longer be cancelled');
+    change.resolve('NEW-KEY');
+    await settle();
+    await storeKey('NEW-KEY');
+    expect(await done).toBe(true);
+  });
+
+  test('protecting goes on, and the recovery key is shown', async () => {
+    const change = deferred<string>();
+    const done = protectDialog(vaultWith({ isProtected: false, protect: () => change.promise }), null);
+    await settle();
+    const dialog = page.dialog;
+    fill(dialog, { Passphrase: PASS, 'Repeat passphrase': PASS });
+    dialog.button('Protect').click();
+    await settle();
+    await tryToLeave(dialog);
+    change.resolve('NEW-KEY');
+    await settle();
+    await storeKey('NEW-KEY');
+    expect(await done).toBe(true);
+  });
+
+  test('removing the protection goes on, and Settings says so', async () => {
+    const change = deferred<void>();
+    const vault = vaultWith({ unprotect: () => change.promise.then(() => { (vault as { isProtected: boolean }).isProtected = false; }) });
+    let changed = 0;
+    const actions = { diskLinks: null, run: (action: () => Promise<unknown>) => void action() } as unknown as DocActions;
+    void settingsDialog(vault, actions, { changed: () => { changed++; } });
+    await settle();
+    page.dialog.button('Remove protection…').click();
+    await settle();
+    const dialog = page.dialog;
+    fill(dialog, { Passphrase: PASS });
+    dialog.check('I understand that the documents will no longer be protected');
+    dialog.button('Remove protection').click();
+    await settle();
+    await tryToLeave(dialog);
+    expect(page.dialog).toBe(dialog);
+    change.resolve();
+    await settle();
+    expect(changed).toBe(1);
+    expect(page.dialog.textContent).toContain('Not protected');
+  });
+});
+
+describe('a form', () => {
+  const open = (validate: () => string | null | Promise<string | null>): Promise<unknown> =>
+    form({ title: 'Form', fields: [{ name: 'a', label: 'A' }], submit: 'OK', validate });
+
+  test('can be cancelled before it is sent, and again after a refusal', async () => {
+    const before = open(() => null);
+    page.dialog.dispatch('cancel');
+    expect(await before).toBeNull();
+
+    const refused = deferred<string | null>();
+    const after = open(() => refused.promise);
+    const input = page.dialog.field('A');
+    input.focus();
+    page.dialog.button('OK').click();
+    refused.resolve('No.');
+    await settle();
+    expect(page.dialog.textContent).toContain('No.');
+    expect(page.dialog.textContent).not.toContain('can no longer be cancelled');
+    expect([input, page.dialog.button('OK')].map((c) => c.disabled)).toEqual([false, false]);
+    expect(page.document.activeElement).toBe(input);
+    page.dialog.button('Cancel').click();
+    expect(await after).toBeNull();
+  });
+
+  test('that fails at once shows the error and works again', async () => {
+    let fail = true;
+    const done = open(() => {
+      if (fail) throw new Error('damaged file');
+      return null;
+    });
+    page.dialog.button('OK').click();
+    await settle();
+    expect(page.dialog.textContent).toContain('damaged file');
+    fail = false;
+    page.dialog.button('OK').click();
+    expect(await done).toEqual({ a: '' });
+  });
+});
+
+test('the recovery key stays on screen when the browser closes its dialog', async () => {
+  const done = recoveryKeyDialog('NEW-KEY');
+  page.dialog.dispatch('cancel');
+  page.dialog.close();
+  await settle();
+  await storeKey('NEW-KEY');
+  await done;
+});

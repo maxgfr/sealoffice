@@ -34,11 +34,12 @@ let dialogCount = 0;
 /**
  * Shows a modal dialog built by `build`; `close(value)` settles it.
  * Escape and the browser's cancel resolve to `cancelValue`, unless
- * `dismissible` is false (the dialog then closes only through `close`).
+ * `dismissible` is false (the dialog then closes only through `close`), or
+ * while `build` keeps it open with `keepOpen(true)`.
  */
 export function modal<T>(
   title: string,
-  build: (close: (value: T) => void, body: HTMLElement) => void,
+  build: (close: (value: T) => void, body: HTMLElement, keepOpen: (on: boolean) => void) => void,
   cancelValue: T,
   dismissible = true,
 ): Promise<T> {
@@ -47,6 +48,7 @@ export function modal<T>(
     const body = h('div', { class: 'dialog-body' });
     const dialog = h('dialog', { class: 'dialog', 'aria-labelledby': titleId }, h('h2', { id: titleId }, title), body);
     let settled = false;
+    let kept = !dismissible;
     const close = (value: T): void => {
       if (settled) return;
       settled = true;
@@ -56,9 +58,17 @@ export function modal<T>(
     };
     dialog.addEventListener('cancel', (event) => {
       event.preventDefault();
-      if (dismissible) close(cancelValue);
+      if (!kept) close(cancelValue);
     });
-    build(close, body);
+    // A browser can close the dialog whatever `cancel` said (Chrome, on a second Escape).
+    dialog.addEventListener('close', () => {
+      if (settled) return;
+      if (kept) dialog.showModal();
+      else close(cancelValue);
+    });
+    build(close, body, (on) => {
+      kept = on || !dismissible;
+    });
     document.body.append(dialog);
     dialog.showModal();
   });
@@ -74,7 +84,9 @@ export interface Field {
 
 /**
  * A form dialog; resolves to the field values, or null when cancelled.
- * `validate` returns an error message to keep the dialog open.
+ * `validate` returns an error message to keep the dialog open. It often does
+ * the work itself, so nothing cancels the form while it runs: null always
+ * means that nothing was done.
  */
 export function form(options: {
   title: string;
@@ -90,8 +102,9 @@ export function form(options: {
   aside?: (close: () => void) => HTMLElement;
   validate?: (values: Record<string, string>) => string | null | Promise<string | null>;
 }): Promise<Record<string, string> | null> {
-  return modal<Record<string, string> | null>(options.title, (close, body) => {
+  return modal<Record<string, string> | null>(options.title, (close, body, keepOpen) => {
     const error = h('p', { class: 'form-error', role: 'alert' });
+    const status = h('p', { class: 'muted small', role: 'status', hidden: true });
     const inputs = options.fields.map((field) => {
       const id = `field-${dialogCount}-${field.name}`;
       const input = h('input', {
@@ -124,6 +137,18 @@ export function form(options: {
       });
     }
     submit.disabled = blocked();
+    let working = false;
+    const cancel = (): void => {
+      if (!working) close(null);
+    };
+    const setWorking = (on: boolean): void => {
+      working = on;
+      keepOpen(on);
+      status.hidden = !on;
+      status.textContent = on ? 'Working. This can no longer be cancelled: keep this page open until it ends.' : '';
+      for (const control of el.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input')) control.disabled = on;
+      if (!on) submit.disabled = blocked();
+    };
     const el = h(
       'form',
       { class: 'form', novalidate: true },
@@ -131,16 +156,19 @@ export function form(options: {
       ...inputs.map((i) => i.row),
       ack,
       error,
-      h('div', { class: 'actions' }, button('Cancel', () => close(null)), submit),
-      options.aside?.(() => close(null)) ?? null,
+      status,
+      h('div', { class: 'actions' }, button('Cancel', cancel), submit),
+      options.aside?.(cancel) ?? null,
     );
     el.addEventListener('submit', (event) => {
       event.preventDefault();
-      if (blocked()) return;
+      if (working || blocked()) return;
       const typed = values();
-      submit.disabled = true;
+      const focused = document.activeElement as HTMLElement | null;
+      setWorking(true);
       error.textContent = '';
-      Promise.resolve(options.validate?.(typed) ?? null)
+      // In a promise: a `validate` that throws at once must give the form back too.
+      new Promise<string | null>((resolve) => resolve(options.validate?.(typed) ?? null))
         .then((message) => {
           if (message) {
             error.textContent = message;
@@ -152,7 +180,8 @@ export function form(options: {
           error.textContent = errorMessage(e);
         })
         .finally(() => {
-          submit.disabled = blocked();
+          setWorking(false);
+          focused?.focus(); // disabling the controls took the focus away
         });
     });
     body.append(el);
