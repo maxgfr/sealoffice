@@ -462,6 +462,15 @@ export class Vault {
     });
   }
 
+  /** The key an unprotected library keeps in the clear, in its text form: `protect` replaces it for good. */
+  clearKey(): Promise<string> {
+    return this.serial(async () => {
+      const identity = this.requireIdentity();
+      if (this.protectedLibrary) throw new Error('the library is protected');
+      return secretKey(identity);
+    });
+  }
+
   /**
    * Opens the vault with its recovery key (or the text of the key file) and
    * protects the key with `newPassphrase`. The key must decrypt the index. It

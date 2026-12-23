@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { recoveryKeyDialog } from '../src/lock';
 import { changePassphraseDialog, protectDialog, settingsDialog } from '../src/settings';
+import type { DiskLinks } from '../src/diskfile';
 import type { DocActions } from '../src/docactions';
 import { form } from '../src/ui';
 import type { Vault } from '../src/vault';
@@ -95,6 +96,22 @@ describe('leaving a dialog while it changes the library key', () => {
     expect(changed).toBe(1);
     expect(page.dialog.textContent).toContain('Not protected');
   });
+});
+
+test('protecting offers the key it deletes, when files on disk can need it', async () => {
+  const links = { rewriteAll: async () => [] } as unknown as DiskLinks;
+  const vault = vaultWith({ isProtected: false, clearKey: async () => 'OLD-KEY' });
+  void protectDialog(vault, links);
+  await settle();
+  expect(page.dialog.textContent).toContain('.pqb files saved on disk before this');
+  page.dialog.button('Download the current library key').click();
+  await settle();
+  expect(page.downloads).toEqual(['sealoffice-old-library-key.txt']);
+  page.dialog.button('Cancel').click();
+
+  void protectDialog(vault, null); // this browser links no file
+  await settle();
+  expect(page.dialog.textContent).not.toContain('Download the current library key');
 });
 
 describe('a form', () => {

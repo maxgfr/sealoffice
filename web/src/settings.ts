@@ -3,12 +3,13 @@
 // passkey, auto-lock), backup and restore, storage, and deleting everything.
 import type { DiskLinks } from './diskfile';
 import type { DocActions } from './docactions';
+import { download } from './exporter';
 import {
   autoLockDialog, MIN_PASSPHRASE, persistStorage, recoveryKeyDialog, showRecoveryKeyDialog, wipeDialog,
 } from './lock';
 import { prfSupported, registerPasskey } from './passkey';
 import { alert, button, confirm, errorMessage, form, formatSize, h, modal } from './ui';
-import type { Vault } from './vault';
+import { recoveryKeyFile, type Vault } from './vault';
 
 /** Protects the library with a new passphrase, then shows its recovery key; true when protected. */
 export async function protectDialog(vault: Vault, links: DiskLinks | null): Promise<boolean> {
@@ -22,6 +23,8 @@ export async function protectDialog(vault: Vault, links: DiskLinks | null): Prom
       { name: 'repeat', label: 'Repeat passphrase', type: 'password', autocomplete: 'new-password' },
     ],
     submit: 'Protect',
+    // Only a linked file is ever encrypted to the library key on disk.
+    ...(links ? { aside: () => oldKeyOffer(vault) } : {}),
     validate: async (v) => {
       if ((v.new ?? '').length < MIN_PASSPHRASE) return `Use at least ${MIN_PASSPHRASE} characters.`;
       if (v.new !== v.repeat) return 'The passphrases do not match.';
@@ -32,6 +35,25 @@ export async function protectDialog(vault: Vault, links: DiskLinks | null): Prom
   if (!values) return false;
   await showNewKey(vault, links, key, 'Some linked files are not protected yet', 'which was stored in the clear');
   return true;
+}
+
+/** Protecting destroys the key that was in the clear: the last chance to keep it, for the files only it opens. */
+function oldKeyOffer(vault: Vault): HTMLElement {
+  const status = h('p', { class: 'muted small', 'aria-live': 'polite' });
+  return h('div', {},
+    h('p', { class: 'muted small' },
+      'The current library key is then deleted, and the new one does not open the .pqb files saved on disk before this ' +
+      '(copies of linked files, files no longer linked). If you have such files, download the current key first: ' +
+      '"Open a .pqb from disk" asks for it. Anyone who has it can read those files.'),
+    button('Download the current library key', () => {
+      vault.clearKey().then((key) => {
+        download({ name: 'sealoffice-old-library-key.txt', bytes: new TextEncoder().encode(recoveryKeyFile(key)) });
+        status.textContent = 'Downloaded.';
+      }).catch((error: unknown) => {
+        status.textContent = `Could not download the key: ${errorMessage(error)}`;
+      });
+    }, 'link'),
+    status);
 }
 
 /** After the library got the new key `key`: rewrites the linked files for it, shows it, tells what was not rewritten. */

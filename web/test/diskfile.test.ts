@@ -88,6 +88,23 @@ describe('protecting the library', () => {
     expect(crypto.Identity.from_secret_key(recovery).decrypt(disk.content)).toEqual(bytes('A'));
   });
 
+  test('a .pqb file no longer linked opens with the key offered before protecting, not with the new one', async () => {
+    const vault = new Vault(new MemoryStore(), crypto);
+    await vault.createUnprotected();
+    const links = new DiskLinks(new MemoryHandles(), vault, crypto);
+    const doc = await vault.write('a.docx', bytes('A'));
+    const disk = new FakeHandle('a.docx.pqb');
+    await links.link(doc.id, disk, bytes('A'));
+    await links.unlink(doc.id);
+    const offered = await vault.clearKey();
+    const recovery = await vault.protect('vault passphrase');
+    expect(await links.rewriteAll(vault)).toEqual([]);
+    expect(() => crypto.Identity.from_secret_key(recovery).decrypt(disk.content)).toThrow();
+    expect(crypto.Identity.from_secret_key(offered).decrypt(disk.content)).toEqual(bytes('A'));
+    // A protected library gives its key for the passphrase only.
+    await expect(vault.clearKey()).rejects.toThrow('the library is protected');
+  });
+
   test('after a passphrase change, linked files no longer open with the old recovery key', async () => {
     const vault = new Vault(new MemoryStore(), crypto);
     const old = crypto.Identity.from_secret_key(await vault.create('vault passphrase'));

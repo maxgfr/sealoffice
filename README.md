@@ -136,7 +136,10 @@ have not been independently audited; see pqbox's
   opens nothing. The switch is committed in an order that survives a crash or
   a closed tab: the library comes back either as it was or fully protected.
   Files linked on disk are written again for it too, and you are told about any
-  that could not be. The passphrase is never stored.
+  that could not be. In a browser that can link files, the dialog offers the
+  old key for download first: `.pqb` files saved on disk before (copies of
+  linked files, files no longer linked) open with nothing else. The passphrase
+  is never stored.
 - **Changing the passphrase** also generates a new library key, the same way as
   protecting (every document and version encrypted again, linked files written
   again, a crash leaves the library whole under one passphrase or the other).
