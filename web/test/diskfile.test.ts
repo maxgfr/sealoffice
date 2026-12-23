@@ -118,6 +118,21 @@ describe('protecting the library', () => {
     expect(vault.decryptForVault(disk.content)).toEqual(bytes('edited last'));
   });
 
+  test('renaming a document does not put its content in a file another one was saved to since', async () => {
+    const { vault, links } = await setup();
+    const disk = new FakeHandle('a.docx.pqb');
+    const renamed = await vault.write('a.docx', bytes('older'));
+    await links.link(renamed.id, disk, bytes('older'));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const last = await vault.write('a (2).docx', bytes('saved last'));
+    await links.link(last.id, disk, bytes('saved last'));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect((await vault.rename(renamed.id, 'b.docx')).modified).toBe(renamed.modified);
+    await vault.changePassphrase('vault passphrase', 'another passphrase');
+    expect(await links.rewriteAll(vault)).toEqual([]);
+    expect(vault.decryptForVault(disk.content)).toEqual(bytes('saved last'));
+  });
+
   test('a .pqb file no longer linked still needs the old recovery key after a passphrase change, and the dialogs say so', async () => {
     const vault = new Vault(new MemoryStore(), crypto);
     const old = crypto.Identity.from_secret_key(await vault.create('vault passphrase'));

@@ -26,6 +26,7 @@ export interface DocEntry {
   size: number;
   /** Milliseconds since the epoch. */
   created: number;
+  /** When the bytes last changed; a new name or folder leaves it. */
   modified: number;
   /** SHA-256 of the stored ciphertext, checked before every read. */
   sha256: string;
@@ -699,7 +700,7 @@ export class Vault {
   rename(id: string, name: string): Promise<DocEntry> {
     return this.serial(async () => {
       this.requireIdentity();
-      return this.updateEntry(id, { name: checkName(name), modified: Date.now() });
+      return this.updateEntry(id, { name: checkName(name) });
     });
   }
 
