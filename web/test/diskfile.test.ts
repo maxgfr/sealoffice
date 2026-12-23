@@ -102,6 +102,22 @@ describe('protecting the library', () => {
     expect(crypto.Identity.from_secret_key(recovery).decrypt(disk.content)).toEqual(bytes('A'));
   });
 
+  test('a file two documents are linked to keeps the content saved last', async () => {
+    const { vault, links } = await setup();
+    const disk = new FakeHandle('a.docx.pqb');
+    const first = await vault.write('a.docx', bytes('A'));
+    await links.link(first.id, disk, bytes('A'));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const second = await vault.write('a (2).docx', bytes('A'));
+    await links.link(second.id, disk, bytes('A'));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await vault.write('a.docx', bytes('edited last'), first.id);
+    await links.write(first.id, bytes('edited last'));
+    await vault.changePassphrase('vault passphrase', 'another passphrase');
+    expect(await links.rewriteAll(vault)).toEqual([]);
+    expect(vault.decryptForVault(disk.content)).toEqual(bytes('edited last'));
+  });
+
   test('a .pqb file no longer linked still needs the old recovery key after a passphrase change, and the dialogs say so', async () => {
     const vault = new Vault(new MemoryStore(), crypto);
     const old = crypto.Identity.from_secret_key(await vault.create('vault passphrase'));
