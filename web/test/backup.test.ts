@@ -66,6 +66,51 @@ describe('backup', () => {
     expect(vault.list()).toHaveLength(4);
   }, 30_000);
 
+  test('restored documents keep their dates; an impossible one is replaced', async () => {
+    const vault = new Vault(new MemoryStore(), crypto);
+    await vault.createUnprotected();
+    const plain = { name: 'a.docx', bytes: bytes('a'), created: 1_600_000_000_000, modified: 1_700_000_000_000 };
+    const locked = new Vault(new MemoryStore(), crypto);
+    await locked.createUnprotected();
+    const source = await locked.write('b.docx', bytes('b'));
+    await locked.lockDoc(source.id, 'doc pass');
+    const { wrapped, ciphertext } = await locked.exportLocked(source.id);
+    const before = Date.now();
+    await restoreBackup(vault, [
+      plain,
+      { name: 'b.docx', bytes: ciphertext, created: 1_500_000_000_000, modified: 1_650_000_000_000, lock: { wrapped, size: 1 } },
+      { name: 'c.docx', bytes: bytes('c'), created: -5, modified: 1e300 },
+    ]);
+    const dates = (name: string): (number | undefined)[] => {
+      const entry = vault.list().find((e) => e.name === name);
+      return [entry?.created, entry?.modified];
+    };
+    expect(dates('a.docx')).toEqual([1_600_000_000_000, 1_700_000_000_000]);
+    expect(dates('b.docx')).toEqual([1_500_000_000_000, 1_650_000_000_000]);
+    for (const date of dates('c.docx')) expect(date).toBeGreaterThanOrEqual(before);
+  }, 60_000);
+
+  test('a restore that fails halfway adds nothing, so that a second try adds each document once', async () => {
+    const backup = openBackup((await createBackup(await vaultWith(), 'pw', crypto)).bytes, 'pw', crypto);
+    class FullStore extends MemoryStore {
+      docsLeft = Infinity;
+      override async put(key: string, value: Uint8Array): Promise<void> {
+        if (key.startsWith('docs/') && this.docsLeft-- <= 0) throw new Error('storage is full');
+        await super.put(key, value);
+      }
+    }
+    const store = new FullStore();
+    const vault = new Vault(store, crypto);
+    await vault.createUnprotected();
+    await vault.write('mine.docx', bytes('mine'));
+    store.docsLeft = 1;
+    await expect(restoreBackup(vault, backup)).rejects.toThrow('storage is full');
+    expect(vault.list().map((e) => e.name)).toEqual(['mine.docx']);
+    store.docsLeft = Infinity;
+    await restoreBackup(vault, backup);
+    expect(vault.list().map((e) => e.name).sort()).toEqual(['a.docx', 'mine.docx', 'Été.xlsx'].sort());
+  }, 60_000);
+
   test('merging renames clashing documents', async () => {
     const vault = await vaultWith();
     const docs = openBackup((await createBackup(vault, 'pw', crypto)).bytes, 'pw', crypto);

@@ -34,6 +34,7 @@ export interface BackupVault {
   write(name: string, bytes: Uint8Array, id?: string, meta?: DocMeta): Promise<DocEntry>;
   exportLocked(id: string): Promise<{ wrapped: string; ciphertext: Uint8Array }>;
   importLocked(name: string, ciphertext: Uint8Array, wrapped: string, size: number, meta?: DocMeta): Promise<DocEntry>;
+  remove(id: string): Promise<void>;
 }
 
 interface ManifestDoc {
@@ -161,20 +162,38 @@ export async function restoreIntoNewVault(
   }
 }
 
-/** Adds every backed-up document to `vault`, renaming those whose name is taken. */
+/**
+ * Adds every backed-up document to `vault`, with its dates, renaming those
+ * whose name is taken. A failure on the way (storage full) takes back the ones
+ * already added: the next try would add them a second time.
+ */
 export async function restoreBackup(vault: BackupVault, docs: BackupDoc[]): Promise<DocEntry[]> {
   const restored: DocEntry[] = [];
-  for (const doc of docs) {
-    const meta: DocMeta = {
-      ...(doc.folder === undefined ? {} : { folder: doc.folder }),
-      ...(doc.officePassword === undefined ? {} : { officePassword: doc.officePassword }),
-    };
-    const name = vault.uniqueName(doc.name);
-    restored.push(
-      doc.lock
-        ? await vault.importLocked(name, doc.bytes, doc.lock.wrapped, doc.lock.size, meta)
-        : await vault.write(name, doc.bytes, undefined, meta),
-    );
+  try {
+    for (const doc of docs) {
+      const meta: DocMeta = {
+        ...(doc.folder === undefined ? {} : { folder: doc.folder }),
+        ...(doc.officePassword === undefined ? {} : { officePassword: doc.officePassword }),
+        ...(isDate(doc.created) ? { created: doc.created } : {}),
+        ...(isDate(doc.modified) ? { modified: doc.modified } : {}),
+      };
+      const name = vault.uniqueName(doc.name);
+      restored.push(
+        doc.lock
+          ? await vault.importLocked(name, doc.bytes, doc.lock.wrapped, doc.lock.size, meta)
+          : await vault.write(name, doc.bytes, undefined, meta),
+      );
+    }
+  } catch (error) {
+    for (const entry of restored) {
+      await vault.remove(entry.id).catch((e: unknown) => console.warn(`could not take back "${entry.name}":`, e));
+    }
+    throw error;
   }
   return restored;
+}
+
+/** A time a document can have: a real date, not in the future. */
+function isDate(ms: number): boolean {
+  return Number.isFinite(ms) && ms > 0 && ms <= Date.now();
 }

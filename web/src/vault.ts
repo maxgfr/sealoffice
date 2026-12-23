@@ -58,6 +58,9 @@ export interface VersionEntry {
 export interface DocMeta {
   folder?: string;
   officePassword?: string;
+  /** Dates of a document that comes from a backup; now by default. */
+  created?: number;
+  modified?: number;
 }
 
 export const MAX_VERSIONS = 10;
@@ -648,8 +651,8 @@ export class Vault {
         id: newId(),
         name: checkName(name),
         size,
-        created: now,
-        modified: now,
+        created: meta.created ?? now,
+        modified: meta.modified ?? now,
         sha256: this.seal.sha256_hex(ciphertext),
         blob: '',
         ...(folder === undefined ? {} : { folder }),
@@ -863,8 +866,8 @@ export class Vault {
       id: existing?.id ?? newId(),
       name: cleanName,
       size: bytes.length,
-      created: existing?.created ?? now,
-      modified: now,
+      created: existing?.created ?? meta.created ?? now,
+      modified: meta.modified ?? now,
       sha256: this.seal.sha256_hex(ct),
       blob: '',
       ...(folder === undefined ? {} : { folder }),
