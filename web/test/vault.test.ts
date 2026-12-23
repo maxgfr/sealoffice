@@ -361,6 +361,32 @@ describe('vault', () => {
     }
   });
 
+  test('a failed sweep after the commit does not make the change of key look refused', async () => {
+    class UnlistableStore extends MemoryStore {
+      broken = false;
+
+      override async list(): Promise<string[]> {
+        if (this.broken) throw new Error('cannot list');
+        return super.list();
+      }
+    }
+    const store = new UnlistableStore();
+    const vault = new Vault(store, crypto);
+    await vault.create(PASS);
+    const a = await vault.write('a.docx', bytes('a1'));
+    store.broken = true;
+    const recovery = await vault.changePassphrase(PASS, 'new passphrase 2');
+    expect(await vault.recoveryKey('new passphrase 2')).toBe(recovery);
+    expect(text(await vault.read(a.id))).toBe('a1');
+    // The old blob waits for the next unlock.
+    const blobs = (): string[] => [...store.blobs.keys()].filter((k) => k.startsWith('docs/'));
+    expect(blobs()).toHaveLength(2);
+    store.broken = false;
+    vault.lock();
+    await new Vault(store, crypto).unlock('new passphrase 2');
+    expect(blobs()).toHaveLength(1);
+  });
+
   test('a refused write that reached the store anyway does not keep the old key writing', async () => {
     /** Reports a failure after storing the new identity, and cannot delete it. */
     class LyingStore extends MemoryStore {

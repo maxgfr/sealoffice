@@ -881,11 +881,16 @@ export class Vault {
   /**
    * Removes document blobs that `entries`, the whole index, does not name (left
    * by interrupted writes). Given by the caller: `lock` empties `this.entries`.
+   * Never fails: what it cleans up after is already done.
    */
   private async sweepOrphans(entries: DocEntry[]): Promise<void> {
     const live = new Set(entries.flatMap((e) => [e.blob, ...e.versions.map((v) => v.blob)]));
-    for (const key of await this.store.list()) {
-      if (isSweepable(key) && !live.has(key)) await this.dropBlob(key);
+    try {
+      for (const key of await this.store.list()) {
+        if (isSweepable(key) && !live.has(key)) await this.dropBlob(key);
+      }
+    } catch (error) {
+      console.warn('could not look for leftover documents; the next unlock does it:', error);
     }
   }
 
