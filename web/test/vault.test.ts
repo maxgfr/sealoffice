@@ -534,6 +534,20 @@ describe('vault', () => {
     expect(text(await reopened.read(a.id))).toBe('version one');
   });
 
+  test('a document that could not be deleted is still there, and can be deleted again', async () => {
+    const store = new FailingIndexStore();
+    const vault = new Vault(store, crypto);
+    await vault.create(PASS);
+    const a = await vault.write('a.docx', bytes('one'));
+    store.failIndex = true;
+    await expect(vault.remove(a.id)).rejects.toThrow('index put failed');
+    expect(vault.list().map((e) => e.name)).toEqual(['a.docx']);
+    expect(text(await vault.read(a.id))).toBe('one');
+    store.failIndex = false;
+    await vault.remove(a.id);
+    expect(vault.list()).toEqual([]);
+  });
+
   test('a replace keeps the old blob as a version and unlock sweeps only orphans', async () => {
     const { store, vault } = await fresh();
     const a = await vault.write('a.docx', bytes('one'));

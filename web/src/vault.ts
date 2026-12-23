@@ -785,8 +785,14 @@ export class Vault {
     return this.serial(async () => {
       this.requireIdentity();
       const entry = this.findEntry(id);
-      this.entries = this.entries.filter((e) => e.id !== id);
-      await this.saveIndex();
+      const previous = this.entries;
+      this.entries = previous.filter((e) => e.id !== id);
+      try {
+        await this.saveIndex();
+      } catch (error) {
+        this.entries = previous;
+        throw error;
+      }
       this.docKeys.get(id)?.free();
       this.docKeys.delete(id);
       for (const key of [entry.blob, ...entry.versions.map((v) => v.blob)]) await this.dropBlob(key);
