@@ -64,6 +64,18 @@ describe('save tracker', () => {
     expect(text(await vault.read(stored.id))).toBe('v2');
   });
 
+  test('a document renamed on the home screen while it was open keeps its new name', async () => {
+    const { vault, tracker } = await setup();
+    const stored = await vault.write('draft.docx', bytes('v1'));
+    tracker.opened({ id: stored.id, name: stored.name });
+    await vault.rename(stored.id, 'final.docx');
+    // The editor still has the old name, and takes the one it is given back.
+    expect(await tracker.save('draft.docx', bytes('v2'), false)).toBe('final.docx');
+    expect(await tracker.save('final.docx', bytes('v3'), false)).toBe('final.docx');
+    expect(vault.list().map((e) => e.name)).toEqual(['final.docx']);
+    expect(text(await vault.read(stored.id))).toBe('v3');
+  });
+
   test('save as onto an existing name needs confirmation', async () => {
     let asked = 0;
     const { vault, tracker } = await setup({ askName: async () => 'other.docx', confirmReplace: async () => { asked++; return false; } });

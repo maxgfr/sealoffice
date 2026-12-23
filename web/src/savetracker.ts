@@ -55,9 +55,10 @@ export class SaveTracker {
   /** Stores a save from the editor; the name it was stored under, or null when cancelled. */
   async save(name: string, bytes: Uint8Array, saveAs: boolean): Promise<string | null> {
     if (saveAs) return this.saveAs(name, bytes);
-    const id = this.ownId(name);
-    const entry = id
-      ? await this.vault.write(name, bytes, id)
+    const own = this.own(name);
+    // Under its name in the library: renamed on the home screen meanwhile, it keeps the new one.
+    const entry = own
+      ? await this.vault.write(own.name, bytes, own.id)
       : await this.vault.write(this.freshName(name), bytes);
     this.opened(entry);
     return entry.name;
@@ -73,11 +74,11 @@ export class SaveTracker {
     return entry.name;
   }
 
-  /** The current document's id when `name` is that document, still stored. */
-  private ownId(name: string): string | null {
+  /** The current document when `name` is that document, still stored. */
+  private own(name: string): DocEntry | undefined {
     const doc = this.doc;
-    if (!doc || doc.id === null || doc.name !== name || isUntitled(name)) return null;
-    return this.vault.entry(doc.id) ? doc.id : null;
+    if (!doc || doc.id === null || doc.name !== name || isUntitled(name)) return undefined;
+    return this.vault.entry(doc.id);
   }
 
   /** A free vault name; never an untitled name, so the next new file cannot match it. */
