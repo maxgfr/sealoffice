@@ -46,6 +46,13 @@ class FakeTimers implements Timers {
   }
 }
 
+const realTimers: Timers = {
+  setTimeout: (callback, ms) => setTimeout(callback, ms) as unknown as number,
+  clearTimeout: (id) => clearTimeout(id),
+  setInterval: (callback, ms) => setInterval(callback, ms) as unknown as number,
+  clearInterval: (id) => clearInterval(id),
+};
+
 /** An editor whose ⌘S path ends in the save signal, like the wasm one via the bridge. */
 class FakeEditor implements AutosaveEditor {
   dirty = false;
@@ -135,6 +142,50 @@ describe('autosave', () => {
     const [a, b] = await Promise.all([autosaver.flush(), autosaver.flush()]);
     expect([a, b]).toEqual(['saved', 'saved']);
     expect(editor.saves).toBe(1);
+  });
+
+  test('a flush during a save also saves what was typed since that save began', async () => {
+    const signal = new SaveSignal();
+    let text = 'a';
+    let saved = '';
+    const stored: string[] = [];
+    const autosaver = new Autosaver({
+      is_dirty: () => text !== saved,
+      save_now: () => {
+        const taken = text;
+        setTimeout(() => {
+          stored.push(taken);
+          signal.emit({ name: 'a.docx' });
+          // The editor learns of its save after the page does.
+          setTimeout(() => void (saved = taken), 0);
+        }, 5);
+        return true;
+      },
+    }, signal, realTimers);
+    const periodic = autosaver.flush();
+    text = 'ab';
+    expect(await autosaver.flush()).toBe('saved');
+    expect(stored).toEqual(['a', 'ab']);
+    expect(await periodic).toBe('saved');
+  });
+
+  test('a flush during a save that has everything does not save again', async () => {
+    const signal = new SaveSignal();
+    let dirty = true;
+    let saves = 0;
+    const autosaver = new Autosaver({
+      is_dirty: () => dirty,
+      save_now: () => {
+        saves++;
+        setTimeout(() => {
+          signal.emit({ name: 'a.docx' });
+          setTimeout(() => void (dirty = false), 0);
+        }, 5);
+        return true;
+      },
+    }, signal, realTimers);
+    await Promise.all([autosaver.flush(), autosaver.flush()]);
+    expect(saves).toBe(1);
   });
 
   test('saves every 30 seconds only while modified', async () => {

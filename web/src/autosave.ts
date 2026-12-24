@@ -60,14 +60,24 @@ export class Autosaver {
     return this.editor.is_dirty();
   }
 
-  /** Saves if modified and waits for the vault write; concurrent calls share one save. */
+  /**
+   * Saves if modified and waits for the vault write; concurrent calls share
+   * one save, and another one for what was typed since it began.
+   */
   flush(timeoutMs = FLUSH_TIMEOUT_MS): Promise<FlushResult> {
-    if (!this.pending) {
-      this.pending = this.save(timeoutMs).finally(() => {
-        this.pending = null;
-      });
-    }
+    if (this.pending) return this.pending.then((result) => this.saveRest(result, timeoutMs));
+    this.pending = this.save(timeoutMs).finally(() => {
+      this.pending = null;
+    });
     return this.pending;
+  }
+
+  /** After a save that was already running, which ended with `result`: saves what it did not have. */
+  private async saveRest(result: FlushResult, timeoutMs: number): Promise<FlushResult> {
+    if (result !== 'saved' || !this.editor.is_dirty()) return result;
+    // The editor learns of its save after the page does: until then it still calls itself modified.
+    await new Promise<void>((resolve) => this.timers.setTimeout(resolve, 0));
+    return this.editor.is_dirty() ? this.flush(timeoutMs) : result;
   }
 
   /** Flushes every `intervalMs` while modified; `onError` gets failed saves. */
