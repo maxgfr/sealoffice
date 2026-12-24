@@ -447,6 +447,20 @@ async function main(): Promise<number> {
     await editorShown(page);
     check.ok(true, 'the right document passphrase opens the locked document');
     await shot(page, '06-locked-open');
+    // Another document made in its place, then Home: the locked one asks again.
+    await page.evaluate(() => window.ibisOfficeOpenTab?.('?new=docx'));
+    const beside = 'Document (2).docx';
+    await appbar(page).getByRole('button', { name: beside, exact: true }).waitFor({ timeout: 30_000 });
+    await goHome(page);
+    await page.getByRole('button', { name: `Open ${WORD}`, exact: true }).click();
+    const askedAgain = await dialog(page).getByLabel('Document passphrase', { exact: true })
+      .waitFor({ timeout: 10_000 }).then(() => true, () => false);
+    check.ok(askedAgain, 'a locked document left for a new one asks for its passphrase again');
+    if (askedAgain) await dialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+    else await goHome(page);
+    await cardMenu(page, beside, 'Delete…');
+    await dialog(page).getByRole('button', { name: 'Delete', exact: true }).click();
+    await card(page, beside).waitFor({ state: 'detached', timeout: 10_000 });
     // Linked to a file (one of OPFS stands in for the disk): Home waits for that file before it forgets the key.
     const DISK = 'linked.docx.pqb';
     await page.evaluate((name) => {

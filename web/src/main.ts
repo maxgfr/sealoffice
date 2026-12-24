@@ -312,13 +312,13 @@ async function boot(root: HTMLElement): Promise<void> {
     home.markOpen(bridge.current, state);
     home.show();
   };
-  /** Saves the open document, then shows Home; a locked document's key is forgotten. */
+  /** Saves the open document, then shows Home; the keys of locked documents are forgotten. */
   async function goHome(): Promise<void> {
     // The editor may still call itself modified just after a save: the flush result decides.
     const flushed = autosaver ? await bridge.saveAll(autosaver).then((r) => r === 'saved' || r === 'clean', () => false) : true;
     if (!flushed && !(await actions.saveOpenDoc('Leave'))) return;
-    const id = bridge.current;
-    if (id !== null && vault.entry(id)?.lock) vault.forgetDocKeys();
+    // All of them: File > New may have put another document in the place of a locked one.
+    vault.forgetDocKeys();
     showHome(autosaver ? (flushed ? 'Saved' : 'Not saved') : '');
   }
   /** Hands `doc` to the editor, starting it on the first document. */
