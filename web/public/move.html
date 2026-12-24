@@ -213,6 +213,8 @@ $("go").addEventListener("click", () => {
     say("Tick the box first: the data of this address would be replaced.");
     return;
   }
+  // Left open, the window of an earlier copy would come back as it ended, with nothing to confirm.
+  popup?.close();
   popup = open(`${OLD}/move/#${app}`, "move", "popup,width=480,height=560");
   if (!popup) {
     say("The browser blocked the window of the old address. Allow it, then try again.");

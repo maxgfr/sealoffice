@@ -28,6 +28,8 @@ interface MovePage {
   send(step: string, data: unknown): Promise<string | undefined>;
   /** Sends `files`, then the end. */
   copy(files: Map<string, Uint8Array>): Promise<string[]>;
+  /** How many windows of the old address were opened. */
+  windows(): number;
   /** The user closes the window of the old address, and the page has the time to see it. */
   closeWindow(): void;
 }
@@ -38,7 +40,12 @@ async function movePage(): Promise<MovePage> {
   const page = new FakePage();
   const elements = new Map(['old', 'new', 'status', 'replace', 'agree', 'go'].map((id) => [id, page.document.createElement('div')]));
   const answers: Answer[] = [];
-  let popup = { closed: true, postMessage: (_: Answer): void => undefined };
+  const makeWindow = () => {
+    const made = { closed: false, close: () => void (made.closed = true), postMessage: (message: Answer) => void answers.push(message) };
+    return made;
+  };
+  const windows: ReturnType<typeof makeWindow>[] = [];
+  let popup = makeWindow();
   let receive: (event: unknown) => Promise<void> = async () => undefined;
   const intervals = new Map<number, () => void>();
   let lastInterval = 0;
@@ -51,7 +58,9 @@ async function movePage(): Promise<MovePage> {
       if (type === 'message') receive = listener;
     },
     open: () => {
-      popup = { closed: false, postMessage: (message) => void answers.push(message) };
+      // The name of a window that is open gives that window back, as it is: only the fragment of its address is new.
+      popup = windows.find((w) => !w.closed) ?? makeWindow();
+      if (!windows.includes(popup)) windows.push(popup);
       return popup;
     },
     setInterval: (callback: () => void) => {
@@ -92,6 +101,7 @@ async function movePage(): Promise<MovePage> {
       const error = await send('end', { databases: 0, records: 0, files: files.size, settings: 0, skipped: 0 });
       return error ? [error] : [];
     },
+    windows: () => windows.length,
     closeWindow: () => {
       popup.closed = true;
       for (const tick of [...intervals.values()]) tick();
@@ -224,4 +234,14 @@ test('the browser is asked to keep what was copied, as it is for a new library',
   page.start();
   expect(await page.copy(files)).toEqual([]);
   expect(asked).toBe(1);
+});
+
+test('a second copy gets a window that asks, not the one that has finished', async () => {
+  const files = await oldLibrary();
+  new FakeOpfs().install();
+  const page = await movePage();
+  page.start();
+  expect(await page.copy(files)).toEqual([]);
+  page.start(true);
+  expect(page.windows()).toBe(2);
 });
