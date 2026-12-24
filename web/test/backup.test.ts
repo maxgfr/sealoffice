@@ -90,6 +90,20 @@ describe('backup', () => {
     for (const date of dates('c.docx')) expect(date).toBeGreaterThanOrEqual(before);
   }, 60_000);
 
+  test('the Office password of a locked document is not in a backup', async () => {
+    const vault = new Vault(new MemoryStore(), crypto);
+    await vault.createUnprotected();
+    const doc = await vault.write('secret.docx', bytes('secret'), undefined, { officePassword: 'the office one' });
+    await vault.lockDoc(doc.id, 'doc pass');
+    const backup = await createBackup(vault, 'pw', crypto);
+    expect(text(crypto.decrypt_passphrase(backup.bytes, 'pw'))).not.toContain('the office one');
+    // A backup made before this still opens, with what it holds.
+    const [made] = openBackup(backup.bytes, 'pw', crypto);
+    if (!made) throw new Error('not backed up');
+    const [restored] = await restoreBackup(vault, [{ ...made, officePassword: 'the office one' }]);
+    expect(restored?.officePassword).toBe('the office one');
+  }, 30_000);
+
   test('a restore that fails halfway adds nothing, so that a second try adds each document once', async () => {
     const backup = openBackup((await createBackup(await vaultWith(), 'pw', crypto)).bytes, 'pw', crypto);
     class FullStore extends MemoryStore {

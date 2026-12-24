@@ -84,7 +84,8 @@ export async function createBackup(
       file,
       name: entry.name,
       ...(entry.folder === undefined ? {} : { folder: entry.folder }),
-      ...(entry.officePassword === undefined ? {} : { officePassword: entry.officePassword }),
+      // A locked one keeps it out: whoever has the backup passphrase could open the Office file it came from.
+      ...(entry.officePassword === undefined || locked ? {} : { officePassword: entry.officePassword }),
       created: entry.created,
       modified: entry.modified,
       ...(locked ? { lock: { wrapped: locked.wrapped, size: entry.size } } : {}),
