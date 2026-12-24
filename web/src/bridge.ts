@@ -164,6 +164,7 @@ export class Bridge {
     // A new tab would boot another sealoffice (one tab per library), not a new file.
     window.ibisOfficeOpenTab = openTabHandler(this.openTab);
     installEditorHooks();
+    window.ibisOfficeExportPdf = exportPdfHandler((doc) => downloadPdf({ ...doc, name: this.tracker.storedName(doc.name) }));
   }
 
   /** Runs after every successful vault save (linked disk files). */
@@ -189,21 +190,21 @@ export class Bridge {
     return result;
   }
 
-  /** Records the document handed to the editor. */
-  track(doc: OpenDoc): void {
-    this.tracker.opened(doc);
+  /** Records the document about to be handed to the editor; the name to hand it over under. */
+  track(doc: OpenDoc): string {
     this.name = doc.name;
     this.notStored = null;
+    return this.tracker.opened(doc);
   }
 
   private async save(name: string, bytes: Uint8Array, saveAs: boolean): Promise<string | null> {
     this.writing++;
-    const handed = { name, bytes };
+    const handed = { name: this.tracker.storedName(name), bytes };
     this.notStored = handed;
     try {
       const stored = await this.tracker.save(name, bytes, saveAs);
       if (this.notStored === handed) this.notStored = null;
-      if (stored !== null) this.name = stored;
+      if (stored !== null) this.name = this.tracker.storedName(stored);
       const id = this.tracker.currentId;
       if (stored !== null && id !== null && this.afterSave) {
         // The vault copy is safe; a failing extra copy is reported without failing the save.
@@ -228,8 +229,7 @@ export class Bridge {
     const doc = await this.pickDoc();
     focusEditor();
     if (!doc) return null;
-    this.track(doc);
-    return { name: doc.name, bytes: doc.bytes };
+    return { name: this.track(doc), bytes: doc.bytes };
   }
 
   private async askName(name: string): Promise<string | null> {

@@ -76,6 +76,22 @@ describe('save tracker', () => {
     expect(text(await vault.read(stored.id))).toBe('v3');
   });
 
+  test('a stored document with the name of a new file is updated in place, and stays locked', async () => {
+    const { vault, tracker } = await setup();
+    // Word's own name for a new file: it comes with many imported ones.
+    const stored = await vault.write('Document1.docx', bytes('v1'));
+    await vault.lockDoc(stored.id, 'a passphrase');
+    const shown = tracker.opened({ id: stored.id, name: stored.name });
+    const again = await tracker.save(shown, bytes('v2'), false);
+    if (!again) throw new Error('not saved');
+    await tracker.save(again, bytes('v3'), false);
+    expect(vault.list().map((e) => [e.name, e.lock !== undefined])).toEqual([['Document1.docx', true]]);
+    expect(text(await vault.read(stored.id))).toBe('v3');
+    // File > New in its place: the editor names it Document1.docx.
+    expect(await tracker.save('Document1.docx', bytes('new'), false)).toBe('Document1 (2).docx');
+    expect(text(await vault.read(stored.id))).toBe('v3');
+  });
+
   test('save as onto an existing name needs confirmation', async () => {
     let asked = 0;
     const { vault, tracker } = await setup({ askName: async () => 'other.docx', confirmReplace: async () => { asked++; return false; } });

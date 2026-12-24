@@ -324,12 +324,12 @@ async function boot(root: HTMLElement): Promise<void> {
   /** Hands `doc` to the editor, starting it on the first document. */
   async function openInEditor(doc: OpenDoc): Promise<void> {
     const editor = await editorLoad;
-    bridge.track(doc);
+    const name = bridge.track(doc);
     if (running) {
       await running;
-      editor.open_bytes(doc.name, doc.bytes);
+      editor.open_bytes(name, doc.bytes);
     } else {
-      running = editor.run(assetBase(), doc.name, doc.bytes);
+      running = editor.run(assetBase(), name, doc.bytes);
       await running;
       autosaver = startAutosave(editor, bridge, appbar);
       actions.attachEditor({
@@ -338,8 +338,7 @@ async function boot(root: HTMLElement): Promise<void> {
         editing: () => (document.body.classList.contains('at-home') ? null : bridge.current),
         unsaved: () => bridge.unsaved,
         open: (opened) => {
-          bridge.track(opened);
-          editor.open_bytes(opened.name, opened.bytes);
+          editor.open_bytes(bridge.track(opened), opened.bytes);
         },
       });
     }

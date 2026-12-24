@@ -34,7 +34,19 @@ export function isUntitled(name: string): boolean {
   return UNTITLED.has(name.toLowerCase());
 }
 
+/**
+ * The name the editor gets for the stored document `name`: its own, unless it
+ * is one of `UNTITLED`. The editor would then name a new file made in its
+ * place the same way, and their saves could not be told apart.
+ */
+function nameInEditor(name: string): string {
+  if (!isUntitled(name)) return name;
+  const dot = name.lastIndexOf('.');
+  return `${name.slice(0, dot)} (library)${name.slice(dot)}`;
+}
+
 export class SaveTracker {
+  /** `name` is the one the editor has. */
   private doc: CurrentDoc | null = null;
 
   constructor(
@@ -47,12 +59,19 @@ export class SaveTracker {
     return this.doc?.id ?? null;
   }
 
-  /** Records the document just handed to the editor. */
-  opened(doc: CurrentDoc): void {
-    this.doc = { id: doc.id, name: doc.name };
+  /** Records the document about to be handed to the editor; the name to hand it over under. */
+  opened(doc: CurrentDoc): string {
+    const name = doc.id === null ? doc.name : nameInEditor(doc.name);
+    this.doc = { id: doc.id, name };
+    return name;
   }
 
-  /** Stores a save from the editor; the name it was stored under, or null when cancelled. */
+  /** The library's name of the document the editor calls `name`; the same when it is not stored. */
+  storedName(name: string): string {
+    return this.own(name)?.name ?? name;
+  }
+
+  /** Stores a save from the editor; the name the editor is to give it from now on, or null when cancelled. */
   async save(name: string, bytes: Uint8Array, saveAs: boolean): Promise<string | null> {
     if (saveAs) return this.saveAs(name, bytes);
     const own = this.own(name);
@@ -60,18 +79,16 @@ export class SaveTracker {
     const entry = own
       ? await this.vault.write(own.name, bytes, own.id)
       : await this.vault.write(this.freshName(name), bytes);
-    this.opened(entry);
-    return entry.name;
+    return this.opened(entry);
   }
 
   private async saveAs(name: string, bytes: Uint8Array): Promise<string | null> {
-    const target = await this.prompts.askName(name);
+    const target = await this.prompts.askName(this.storedName(name));
     if (target === null) return null;
     const existing = this.vault.list().find((e) => e.name.toLowerCase() === target.toLowerCase());
     if (existing && !(await this.prompts.confirmReplace(existing.name))) return null;
     const entry = await this.vault.write(target, bytes, existing?.id);
-    this.opened(entry);
-    return entry.name;
+    return this.opened(entry);
   }
 
   /** The current document when `name` is that document, still stored. */
