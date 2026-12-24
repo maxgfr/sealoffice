@@ -60,6 +60,24 @@ test('a share link the browser does not copy is there in full, selected', async 
   }
 });
 
+test('a large document shared with a separate passphrase: the passphrase is not in what is sent', async () => {
+  const { vault, actions } = await library();
+  const random = new Uint8Array(1_300_000); // does not compress: too large for a link
+  for (let i = 0; i < random.length; i += 65_536) globalThis.crypto.getRandomValues(random.subarray(i, i + 65_536));
+  const doc = await vault.write('a.docx', random);
+  const done = actions.shareDoc(doc.id);
+  (await dialogWith('Link with the key included')).button('Link + passphrase given separately…').click();
+  const ask = await dialogWith('Give this passphrase');
+  for (const label of ['Passphrase', 'Repeat passphrase']) ask.field(label).value = 'told.by.phone';
+  ask.button('Make link').click();
+  const dialog = await dialogWith('too large for a link');
+  expect(page.downloads).toEqual(['a.docx.pqb']);
+  expect(dialog.querySelector('textarea')?.value).toBe('https://sealoffice.test/');
+  expect(dialog.textContent).toContain('Import');
+  dialog.button('Close').click();
+  await done;
+});
+
 test('a deleted document leaves no link to its file on disk behind', async () => {
   const { vault, actions } = await library();
   const handles = new Map<string, DiskHandle>();

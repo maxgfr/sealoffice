@@ -330,8 +330,10 @@ export class DocActions {
     // Too large for a link: the encrypted file goes one way, the key link another.
     const large = shareFile(doc, key, this.seal);
     download(large.file);
-    await showLink('Share as a file', `"${entry.name}" is too large for a link. Send the downloaded "${large.file.name}", ` +
-      (mode === 'separate' ? 'and the passphrase separately.' : 'and this link, which holds its key.'), base + large.fragment);
+    const send = `"${entry.name}" is too large for a link. Send the downloaded "${large.file.name}"`;
+    // A key link would hold the passphrase itself, as it was typed: Import asks for it instead.
+    if (mode === 'separate') await showLink('Share as a file', `${send}, and the passphrase separately. The recipient opens it with Import, at this address:`, base);
+    else await showLink('Share as a file', `${send}, and this link, which holds its key.`, base + large.fragment);
   }
 
   /** Offers to store a document received through a share link; the new entry, or null. */
