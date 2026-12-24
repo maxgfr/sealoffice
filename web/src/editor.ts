@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Loads the ibisOffice editor wasm served at ./pkg/editor/.
+import { fileFamily } from './icons';
 
 export type BlankKind = 'docx' | 'xlsx' | 'pptx';
 
@@ -21,6 +22,22 @@ export interface EditorModule {
   save_now(): boolean;
   /** Replaces the open document; read-only when the file cannot be parsed. */
   open_bytes(name: string, bytes: Uint8Array): void;
+}
+
+/** What the editor names a new file of each kind (see savetracker.ts): a save under one of them makes a new document. */
+const NEW_NAMES: Record<BlankKind, string> = { docx: 'Document1.docx', xlsx: 'Book1.xlsx', pptx: 'Presentation1.pptx' };
+
+/**
+ * Shows the file `name` in place of the open document. A blank file goes first:
+ * the editor does not tell the page that it cannot read a file, and keeps what
+ * it shows, which would be the document before, maybe a locked one, taken for
+ * the new one by the page around it.
+ */
+export function replaceDocument(editor: Pick<EditorModule, 'blank_file' | 'open_bytes'>, name: string, bytes: Uint8Array): void {
+  const family = fileFamily(name);
+  const kind = family === 'other' ? 'docx' : family;
+  editor.open_bytes(NEW_NAMES[kind], editor.blank_file(kind));
+  editor.open_bytes(name, bytes);
 }
 
 const base = (): URL => new URL('./pkg/editor/', location.href);

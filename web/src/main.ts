@@ -6,7 +6,7 @@ import { AppBar } from './appbar';
 import { Bridge, focusEditor } from './bridge';
 import { loadCrypto, type SealCrypto } from './crypto';
 import { DocActions, hostLive, withExtension } from './docactions';
-import { assetBase, type BlankKind, loadEditor, type EditorModule } from './editor';
+import { assetBase, type BlankKind, loadEditor, type EditorModule, replaceDocument } from './editor';
 import { rescueButton } from './exporter';
 import { Autosaver } from './autosave';
 import { Home, NEW_KINDS } from './home';
@@ -327,7 +327,7 @@ async function boot(root: HTMLElement): Promise<void> {
     const name = bridge.track(doc);
     if (running) {
       await running;
-      editor.open_bytes(name, doc.bytes);
+      replaceDocument(editor, name, doc.bytes);
     } else {
       running = editor.run(assetBase(), name, doc.bytes);
       await running;
@@ -338,7 +338,7 @@ async function boot(root: HTMLElement): Promise<void> {
         editing: () => (document.body.classList.contains('at-home') ? null : bridge.current),
         unsaved: () => bridge.unsaved,
         open: (opened) => {
-          editor.open_bytes(bridge.track(opened), opened.bytes);
+          replaceDocument(editor, bridge.track(opened), opened.bytes);
         },
       });
     }
