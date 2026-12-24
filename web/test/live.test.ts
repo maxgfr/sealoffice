@@ -280,6 +280,31 @@ describe('live session', () => {
     expect(stored).toEqual(['typed just before Leave']);
   });
 
+  test('a guest who edited after the host left is told, on leaving, that nobody has those changes', async () => {
+    const { host, guest } = await pair();
+    await host.grantPen(guest.selfId);
+    await settle();
+    await guest.publish({ name: 'a.docx', bytes: bytes('with the host') });
+    await host.leave();
+    await settle();
+    await guest.publish({ name: 'a.docx', bytes: bytes('alone') });
+    await expect(guest.leave()).rejects.toThrow('the host left');
+    // Kept in the guest's own library: nothing to say any more.
+    guest.stored(guest.latest);
+    await guest.leave();
+  });
+
+  test('a guest whose changes the host has leaves without a question', async () => {
+    const { host, guest } = await pair();
+    await host.grantPen(guest.selfId);
+    await settle();
+    await guest.publish({ name: 'a.docx', bytes: bytes('with the host') });
+    await settle();
+    await host.leave();
+    await settle();
+    await guest.leave();
+  });
+
   test('a holder that does not answer loses the pen after the timeout', async () => {
     const { host, guest } = await pair({
       releaseTimeoutMs: 30,

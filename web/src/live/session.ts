@@ -47,6 +47,8 @@ export class LiveSession {
   private latestSnapshot: Snapshot | null = null;
   /** A snapshot not loaded because the editor had local changes. */
   private held: Snapshot | null = null;
+  /** Guest: the last snapshot went out while the host, whose library keeps them, was gone. */
+  private unstored = false;
   /** Host: settles the wait for the holder's answer (true: released, false: busy). */
   private released: ((free: boolean) => void) | null = null;
   private inbox: Promise<void> = Promise.resolve();
@@ -135,6 +137,12 @@ export class LiveSession {
     if (!this.holdsPen) throw new Error('only the peer holding the pen can publish');
     this.latestSnapshot = snapshot;
     await this.send({ type: 'snapshot', seq: this.order.next(), name: snapshot.name, bytes: snapshot.bytes });
+    this.unstored = !this.options.host && !this.names.has(this.hostId);
+  }
+
+  /** Guest: `snapshot` is in this user's own library now. */
+  stored(snapshot: Snapshot | null): void {
+    if (snapshot === this.latestSnapshot) this.unstored = false;
   }
 
   /**
@@ -246,14 +254,15 @@ export class LiveSession {
 
   /**
    * Leaves the session. The pen holder's last changes go out first; when they
-   * cannot, this rejects with an UnsentChangesError and the session goes on,
-   * unless `drop` is true.
+   * cannot, or the host is no longer there to keep them, this rejects with an
+   * UnsentChangesError and the session goes on, unless `drop` is true.
    */
   async leave(drop = false): Promise<void> {
     if (this.holdsPen && !drop) {
       await this.options.beforeLeave?.().catch((error: unknown) => {
         throw new UnsentChangesError(error instanceof Error ? error.message : String(error), { cause: error });
       });
+      if (this.unstored) throw new UnsentChangesError('the host left before them, and "Save a copy in my library" keeps them');
     }
     await this.transport.leave();
   }

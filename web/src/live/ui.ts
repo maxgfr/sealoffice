@@ -207,7 +207,10 @@ export async function bootLive(root: HTMLElement, deps: LiveDeps): Promise<void>
     session.loadPending();
     bar.showPending(false);
   };
-  bar.onSaveCopy = () => saveCopy(session.latest, deps).catch(bar.reportError);
+  bar.onSaveCopy = () => {
+    const copied = session.latest;
+    saveCopy(copied, deps).then(() => session.stored(copied), bar.reportError);
+  };
   const leave = async (): Promise<void> => {
     bar.note('Leaving…');
     try {
