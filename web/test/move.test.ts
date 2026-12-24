@@ -180,3 +180,28 @@ test('with nothing at the old address, nothing is said to be here', async () => 
   expect(page.status()).toStartWith('Nothing was found');
   expect(page.elements.get('replace')?.hidden).toBe(true);
 });
+
+test('the window of the old address closed in the middle: the copy is said to be unfinished, and can start again', async () => {
+  const files = await oldLibrary();
+  const here = new FakeOpfs();
+  here.install();
+  const page = await movePage();
+  page.start();
+  page.closeWindow();
+  expect(page.status()).toContain('Nothing changed');
+
+  page.start();
+  const [first] = files;
+  if (!first) throw new Error('nothing to copy');
+  expect(await page.send('file', { path: first[0].split('/'), file: first[1] })).toBeUndefined();
+  expect(page.elements.get('go')?.disabled).toBe(true);
+  page.closeWindow();
+  expect(page.status()).toContain('not everything is here');
+  expect(page.elements.get('go')?.disabled).toBe(false);
+
+  page.start(true);
+  expect(await page.copy(files)).toEqual([]);
+  expect([...here.files().keys()].sort()).toEqual([...files.keys()].sort());
+  page.closeWindow();
+  expect(page.status()).toStartWith('Done');
+});

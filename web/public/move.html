@@ -119,7 +119,29 @@ const steps = {
 };
 
 let popup = null;
-let hello;
+/** Whether the old address has begun to send. */
+let started = false;
+let watching;
+/** Calls the old address until it sends, then sees that its window stays open: closed, it says nothing. */
+function watch() {
+  clearInterval(watching);
+  watching = setInterval(() => {
+    if (!popup.closed) {
+      if (!started) popup.postMessage({ app, hello: true }, OLD);
+      return;
+    }
+    clearInterval(watching);
+    $("go").disabled = false;
+    if (!started) {
+      say("The window was closed before the copy started. Nothing changed.");
+      return;
+    }
+    started = false;
+    emptied.clear();
+    askAgain();
+    say("The window was closed before the end: not everything is here. The old copy was not touched. You can try again.");
+  }, 400);
+}
 /** Whether the copy in progress may replace what is here. */
 let allowed = false;
 /** Looked at again when the copy begins: another tab may have filled this address since the page was opened. */
@@ -141,14 +163,23 @@ addEventListener("message", async (event) => {
   if (event.origin !== OLD || event.source !== popup) return;
   const { step, id, data } = event.data ?? {};
   if (!Object.hasOwn(steps, step)) return;
-  clearInterval(hello);
+  if (!started) {
+    started = true;
+    watch();
+  }
   try {
     if (step !== "end") await askedToReplace();
     await steps[step](data);
+    if (!started) return;
     popup.postMessage({ app, answer: id }, OLD);
-    if (step === "end") $("go").disabled = false;
-    else say("Copying… keep both windows open.");
+    if (step === "end") {
+      clearInterval(watching);
+      $("go").disabled = false;
+    } else say("Copying… keep both windows open.");
   } catch (error) {
+    if (!started) return;
+    started = false;
+    clearInterval(watching);
     emptied.clear();
     askAgain();
     popup.postMessage({ app, answer: id, error: String(error?.message ?? error) }, OLD);
@@ -160,6 +191,8 @@ addEventListener("message", async (event) => {
 // A record this browser cannot carry from one address to another.
 addEventListener("messageerror", (event) => {
   if (event.origin !== OLD || event.source !== popup) return;
+  started = false;
+  clearInterval(watching);
   say("Not finished: a record could not be read here. The old copy was not touched.");
   askAgain();
   $("go").disabled = false;
@@ -179,14 +212,8 @@ $("go").addEventListener("click", () => {
   allowed = false;
   $("go").disabled = true;
   say("Confirm in the window that opened.");
-  clearInterval(hello);
-  hello = setInterval(() => {
-    if (popup.closed) {
-      clearInterval(hello);
-      $("go").disabled = false;
-      say("The window was closed before the copy started. Nothing changed.");
-    } else popup.postMessage({ app, hello: true }, OLD);
-  }, 400);
+  started = false;
+  watch();
 });
 
 hasData().then((yes) => { $("replace").hidden = !yes; }, () => { $("replace").hidden = false; });
