@@ -447,7 +447,32 @@ async function main(): Promise<number> {
     await editorShown(page);
     check.ok(true, 'the right document passphrase opens the locked document');
     await shot(page, '06-locked-open');
+    // Linked to a file (one of OPFS stands in for the disk): Home waits for that file before it forgets the key.
+    const DISK = 'linked.docx.pqb';
+    await page.evaluate((name) => {
+      Object.assign(window, { showSaveFilePicker: async () => (await navigator.storage.getDirectory()).getFileHandle(name, { create: true }) });
+    }, DISK);
+    const unlockWord = async (): Promise<void> => {
+      await dialog(page).getByLabel('Document passphrase', { exact: true }).fill(DOC_PASSPHRASE);
+      await dialog(page).getByRole('button', { name: 'Unlock', exact: true }).click();
+    };
+    await cardMenu(page, WORD, 'Link to disk…');
+    await unlockWord();
+    await wordCard.getByText('Linked').waitFor({ timeout: 30_000 });
+    const linkedBefore = (await opfs(page))[DISK]?.hash;
+    await page.getByRole('button', { name: `Open ${WORD}`, exact: true }).click();
+    await unlockWord();
+    await editorShown(page);
+    await typeInEditor(page, '!');
+    await page.keyboard.press('Backspace');
     await goHome(page);
+    await page.waitForTimeout(1000);
+    const refusal = (await dialog(page).count()) > 0 ? (await dialog(page).innerText()).replace(/\s+/g, ' ') : '';
+    const linkedAfter = (await opfs(page))[DISK]?.hash;
+    check.ok(refusal === '' && linkedAfter !== undefined && linkedAfter !== linkedBefore, `leaving a locked document updates its linked file (${refusal})`);
+    if (refusal) await dialog(page).getByRole('button', { name: 'OK' }).click();
+    await cardMenu(page, WORD, 'Unlink from disk');
+    await page.evaluate(async (name) => (await navigator.storage.getDirectory()).removeEntry(name), DISK);
     await cardMenu(page, WORD, 'Remove lock…');
     await dialog(page).getByLabel('Document passphrase', { exact: true }).fill(DOC_PASSPHRASE);
     await dialog(page).getByRole('button', { name: 'Remove lock', exact: true }).click();

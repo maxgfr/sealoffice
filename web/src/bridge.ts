@@ -173,8 +173,9 @@ export class Bridge {
   }
 
   /**
-   * Before a lock: saves the open document, then waits for its linked file,
-   * which needs the library open; not for ever, the library has the document.
+   * Before a lock, or before Home forgets the document's key: saves the open
+   * document, then waits for its linked file, which needs that key; not for
+   * ever, the library has the document.
    */
   async saveAll(autosaver: Pick<Autosaver, 'flush'>): Promise<FlushResult> {
     const result = await autosaver.flush();

@@ -315,7 +315,7 @@ async function boot(root: HTMLElement): Promise<void> {
   /** Saves the open document, then shows Home; a locked document's key is forgotten. */
   async function goHome(): Promise<void> {
     // The editor may still call itself modified just after a save: the flush result decides.
-    const flushed = autosaver ? await autosaver.flush().then((r) => r === 'saved' || r === 'clean', () => false) : true;
+    const flushed = autosaver ? await bridge.saveAll(autosaver).then((r) => r === 'saved' || r === 'clean', () => false) : true;
     if (!flushed && !(await actions.saveOpenDoc('Leave'))) return;
     const id = bridge.current;
     if (id !== null && vault.entry(id)?.lock) vault.forgetDocKeys();
