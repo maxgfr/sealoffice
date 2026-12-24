@@ -4,6 +4,8 @@ An office suite for Word, Excel and PowerPoint files that runs entirely in the
 browser. Your documents stay on your device, and you can encrypt them as much
 as you need: the whole library, one document, or a single export.
 
+[![Demo: a budget total follows a changed number, a job offer is edited and turned into a passphrase-protected link, then the library is locked](docs/demo.webp)](https://sealoffice.maxgfr.fr/)
+
 Live: https://sealoffice.maxgfr.fr/
 
 Powered by [ibisOffice](https://github.com/ibisjp/ibis-office).
