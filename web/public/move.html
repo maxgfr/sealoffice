@@ -58,7 +58,13 @@ async function hasData() {
     } finally { db.close(); }
   }
   const root = await navigator.storage?.getDirectory?.().catch(() => null);
-  if (root) for await (const _ of root.keys()) return true;
+  return root ? hasFile(root) : false;
+}
+/** Whether `dir` holds a file: an app makes its folders when it is first opened, with nothing in them. */
+async function hasFile(dir) {
+  for await (const [, handle] of dir.entries()) {
+    if (handle.kind === "file" || await hasFile(handle)) return true;
+  }
   return false;
 }
 

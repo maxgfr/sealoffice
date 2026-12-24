@@ -205,3 +205,12 @@ test('the window of the old address closed in the middle: the copy is said to be
   page.closeWindow();
   expect(page.status()).toStartWith('Done');
 });
+
+test('an address where the app only opened has no data to replace', async () => {
+  const here = new FakeOpfs();
+  here.install();
+  // What the first launch screen does: it looks for a library, which makes its folder.
+  expect(await new Vault(new OpfsStore(), crypto).state()).toBe('none');
+  const page = await movePage();
+  expect(page.elements.get('replace')?.hidden).toBe(true);
+});
