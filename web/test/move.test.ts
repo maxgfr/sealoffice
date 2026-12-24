@@ -214,3 +214,14 @@ test('an address where the app only opened has no data to replace', async () => 
   const page = await movePage();
   expect(page.elements.get('replace')?.hidden).toBe(true);
 });
+
+test('the browser is asked to keep what was copied, as it is for a new library', async () => {
+  const files = await oldLibrary();
+  new FakeOpfs().install();
+  let asked = 0;
+  Object.assign(navigator.storage, { persist: async () => ++asked > 0 });
+  const page = await movePage();
+  page.start();
+  expect(await page.copy(files)).toEqual([]);
+  expect(asked).toBe(1);
+});

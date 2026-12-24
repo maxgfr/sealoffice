@@ -117,7 +117,11 @@ const steps = {
     db?.close();
     db = null;
     const total = databases + files + settings;
-    if (total > 0) askAgain();
+    if (total > 0) {
+      askAgain();
+      // As the app asks when it makes its data: the browser may otherwise delete it when space runs low.
+      navigator.storage?.persist?.().catch(() => false);
+    }
     say(total === 0
       ? "Nothing was found at the old address in this browser."
       : `Done: ${records} records, ${files} files and ${settings} settings are here now. The old copy was not touched.${skipped ? " A folder of this device linked to the app cannot follow: link it again here." : ""}`);
