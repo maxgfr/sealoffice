@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { exportDocument } from '../src/exporter';
-import { detect, importFile, isDocumentName, type AskSecret } from '../src/importer';
+import { detect, importFile, isDocumentName, withoutEncryptedExtension, type AskSecret } from '../src/importer';
 import { crypto } from './seal';
 
 // bun ignores bunfig's [test] timeout, and the default is reset per file: Argon2id needs the intended 120 s.
@@ -41,6 +41,20 @@ describe('importer', () => {
     expect(imported?.officePassword).toBe('office pw');
     await expect(importFile(file, crypto, answer('nope'))).rejects.toThrow('wrong password');
     expect(await importFile(file, crypto, answer(null))).toBeNull();
+  });
+
+  test('an encrypted file downloaded twice, renamed by the browser, is imported', async () => {
+    const bytes = crypto.encrypt_passphrase(docx, 'file pw');
+    for (const [name, document] of [
+      ['r.docx (1).pqb', 'r (1).docx'], // Chrome, Edge
+      ['r.docx(2).pqb', 'r(2).docx'], // Firefox
+      ['r.docx-3.pqb', 'r-3.docx'], // Safari
+      ['r.docx 4.pqb', 'r 4.docx'], // Finder
+    ] as const) {
+      expect((await importFile({ name, bytes }, crypto, answer('file pw')))?.name).toBe(document);
+    }
+    expect(withoutEncryptedExtension('notes (1).pqb')).toBe('notes (1)');
+    expect(withoutEncryptedExtension('r (1).docx.pqb')).toBe('r (1).docx');
   });
 
   test('passphrase files and sealed boxes, name without .pqb', async () => {

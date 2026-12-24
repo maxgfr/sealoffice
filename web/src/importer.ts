@@ -57,9 +57,16 @@ export function isDocumentName(name: string): boolean {
   return (DOCUMENT_EXTENSIONS as readonly string[]).includes(extension(name));
 }
 
-/** `name` without the encrypted-file extension, if it has one. */
+/**
+ * `name` without the encrypted-file extension, if it has one. A browser numbers
+ * a second download before the last extension: "a.docx (1).pqb" is "a (1).docx".
+ */
 export function withoutEncryptedExtension(name: string): string {
-  return extension(name) === ENCRYPTED_EXTENSION ? name.slice(0, -(ENCRYPTED_EXTENSION.length + 1)) : name;
+  if (extension(name) !== ENCRYPTED_EXTENSION) return name;
+  const inner = name.slice(0, -(ENCRYPTED_EXTENSION.length + 1));
+  const numbered = /^(.+)(\.[a-z]+)( ?\(\d+\)|[ -]\d+)$/i.exec(inner);
+  const document = numbered && `${numbered[1]}${numbered[3]}${numbered[2]}`;
+  return document && isDocumentName(document) ? document : inner;
 }
 
 /** An imported document; `officePassword` is set when the file was Office-protected. */
