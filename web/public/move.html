@@ -111,6 +111,7 @@ const steps = {
     db?.close();
     db = null;
     const total = databases + files + settings;
+    if (total > 0) askAgain();
     say(total === 0
       ? "Nothing was found at the old address in this browser."
       : `Done: ${records} records, ${files} files and ${settings} settings are here now. The old copy was not touched.${skipped ? " A folder of this device linked to the app cannot follow: link it again here." : ""}`);
@@ -119,21 +120,39 @@ const steps = {
 
 let popup = null;
 let hello;
+/** Whether the copy in progress may replace what is here. */
+let allowed = false;
+/** Looked at again when the copy begins: another tab may have filled this address since the page was opened. */
+async function askedToReplace() {
+  if (allowed || $("agree").checked || !(await hasData().catch(() => true))) {
+    allowed = true;
+    return;
+  }
+  throw new Error("this address already has data: tick the box to replace it.");
+}
+/** The next copy replaces what is here now: it is asked for again. */
+function askAgain() {
+  allowed = false;
+  $("agree").checked = false;
+  $("replace").hidden = false;
+}
+
 addEventListener("message", async (event) => {
   if (event.origin !== OLD || event.source !== popup) return;
   const { step, id, data } = event.data ?? {};
   if (!Object.hasOwn(steps, step)) return;
   clearInterval(hello);
   try {
+    if (step !== "end") await askedToReplace();
     await steps[step](data);
     popup.postMessage({ app, answer: id }, OLD);
     if (step === "end") $("go").disabled = false;
     else say("Copying… keep both windows open.");
   } catch (error) {
     emptied.clear();
+    askAgain();
     popup.postMessage({ app, answer: id, error: String(error?.message ?? error) }, OLD);
     say(`Not finished: ${error?.message ?? error} The old copy was not touched. You can try again.`);
-    $("replace").hidden = false;
     $("go").disabled = false;
   }
 });
@@ -142,7 +161,7 @@ addEventListener("message", async (event) => {
 addEventListener("messageerror", (event) => {
   if (event.origin !== OLD || event.source !== popup) return;
   say("Not finished: a record could not be read here. The old copy was not touched.");
-  $("replace").hidden = false;
+  askAgain();
   $("go").disabled = false;
 });
 
@@ -157,6 +176,7 @@ $("go").addEventListener("click", () => {
     return;
   }
   emptied.clear();
+  allowed = false;
   $("go").disabled = true;
   say("Confirm in the window that opened.");
   clearInterval(hello);
