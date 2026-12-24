@@ -125,6 +125,57 @@ export class DiskLinks {
   }
 }
 
+/**
+ * Keeps the linked file of one document up to date while versions of it keep
+ * coming (a live session): one write at a time, and only the newest version of
+ * those that came meanwhile.
+ */
+export class LinkedFile {
+  private next: Uint8Array | null = null;
+  private running: Promise<void> | null = null;
+  private failing = false;
+
+  /** `failed` hears of a file that could not be written: once, until it is written again. */
+  constructor(
+    private readonly links: Pick<DiskLinks, 'write'>,
+    private readonly id: string,
+    private readonly failed: (error: unknown) => void,
+  ) {}
+
+  write(bytes: Uint8Array): void {
+    this.next = bytes;
+    this.running ??= this.run().finally(() => {
+      this.running = null;
+    });
+  }
+
+  /** Once the file has the last version, or could not be written; not for ever, the library has the document. */
+  async settled(limitMs: number): Promise<void> {
+    if (!this.running) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, limitMs);
+    });
+    await Promise.race([this.running, late]);
+    clearTimeout(timer);
+  }
+
+  private async run(): Promise<void> {
+    while (this.next) {
+      const bytes = this.next;
+      this.next = null;
+      try {
+        await this.links.write(this.id, bytes);
+        this.failing = false;
+      } catch (error) {
+        console.error('linked file:', error);
+        if (!this.failing) this.failed(error);
+        this.failing = true;
+      }
+    }
+  }
+}
+
 /** Asks again for write access when the browser dropped it (after a reload, for one). */
 async function ensureWritable(handle: DiskHandle): Promise<void> {
   if (!handle.queryPermission || !handle.requestPermission) return;

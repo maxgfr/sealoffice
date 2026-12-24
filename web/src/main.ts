@@ -222,7 +222,7 @@ async function boot(root: HTMLElement): Promise<void> {
   if (isLivePage()) {
     // Split into its own chunk: index.html never loads the network code.
     const { bootLive } = await import('./live/ui');
-    await bootLive(root, { graphics, openVault });
+    await bootLive(root, { graphics, openVault, loadDiskLinks });
     return;
   }
   let shared = takeShareLink();

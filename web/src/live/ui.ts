@@ -5,8 +5,9 @@
 import { Autosaver, SaveSignal } from '../autosave';
 import { setSaveBeforeLock } from '../lock';
 import { loadCrypto, type SealCrypto } from '../crypto';
+import { type DiskLinks, LinkedFile } from '../diskfile';
 import { assetBase, editorSaveHandler, loadEditor, type EditorModule } from '../editor';
-import { installEditorHooks, openTabHandler } from '../bridge';
+import { installEditorHooks, LINKED_WAIT_MS, openTabHandler } from '../bridge';
 import { alert, button, confirm, copyText, errorMessage, form, h } from '../ui';
 import type { Vault } from '../vault';
 import { importSessionKey } from './protocol';
@@ -28,6 +29,8 @@ export interface LiveDeps {
   graphics: boolean;
   /** Tab guard, then the lock screen in `root` if the library is protected; resolves once it is open. */
   openVault(root: HTMLElement): Promise<{ vault: Vault; seal: SealCrypto; release(): Promise<void> }>;
+  /** The library's links to files on disk; null where the browser has none. */
+  loadDiskLinks(vault: Vault, seal: SealCrypto): Promise<DiskLinks | null>;
 }
 
 interface LiveLink {
@@ -87,10 +90,10 @@ export async function bootLive(root: HTMLElement, deps: LiveDeps): Promise<void>
     history.replaceState(null, '', invite);
   }
 
-  let host: { vault: Vault; id: string; name: string } | null = null;
+  let host: { vault: Vault; id: string; name: string; links: DiskLinks | null } | null = null;
   let initial: Snapshot | null = null;
   if (link.hostDoc) {
-    const { vault } = await deps.openVault(root);
+    const { vault, seal } = await deps.openVault(root);
     const entry = vault.entry(link.hostDoc);
     if (!entry) throw new Error('the document of this session is no longer in the library');
     // A locked document's key never survives the page change: ask for it again.
@@ -98,7 +101,7 @@ export async function bootLive(root: HTMLElement, deps: LiveDeps): Promise<void>
       location.assign(new URL('./', location.href).href);
       return;
     }
-    host = { vault, id: entry.id, name: entry.name };
+    host = { vault, id: entry.id, name: entry.name, links: await deps.loadDiskLinks(vault, seal) };
     initial = { name: entry.name, bytes: await vault.read(entry.id) };
   }
 
@@ -107,6 +110,12 @@ export async function bootLive(root: HTMLElement, deps: LiveDeps): Promise<void>
   const transport = await joinTrystero(link.room, link.key);
   const bar = new LiveBar(invite, host !== null);
   const signal = new SaveSignal();
+  /** The host's file on disk linked to the document, if any: it follows the library, as in the normal editor. */
+  const linkedFile = host?.links?.isLinked(host.id)
+    ? new LinkedFile(host.links, host.id, (error) => {
+      void alert('Linked file not updated', `The library has the document, but its file on disk was not updated: ${errorMessage(error)}`);
+    })
+    : null;
   let editor: EditorModule | null = null;
   let autosaver: Autosaver | null = null;
   /** When this user last typed into the document while holding the pen. */
@@ -156,7 +165,7 @@ export async function bootLive(root: HTMLElement, deps: LiveDeps): Promise<void>
       snapshot: (snapshot, applied) => {
         bar.firstSnapshot?.(snapshot);
         if (host) {
-          host.vault.write(host.name, snapshot.bytes, host.id).catch(bar.reportError);
+          host.vault.write(host.name, snapshot.bytes, host.id).then(() => linkedFile?.write(snapshot.bytes)).catch(bar.reportError);
         }
         bar.showPending(editor !== null && !applied);
       },
@@ -171,7 +180,10 @@ export async function bootLive(root: HTMLElement, deps: LiveDeps): Promise<void>
   window.ibisOfficeSaveFile = editorSaveHandler(async (name, bytes) => {
     try {
       if (!session.holdsPen) throw new Error('only the participant holding the pen can save');
-      if (host) await host.vault.write(host.name, bytes, host.id);
+      if (host) {
+        await host.vault.write(host.name, bytes, host.id);
+        linkedFile?.write(bytes);
+      }
       await session.publish({ name: host ? host.name : name, bytes });
       signal.emit({ name });
       return name;
@@ -224,6 +236,7 @@ export async function bootLive(root: HTMLElement, deps: LiveDeps): Promise<void>
       }
       await session.leave(true);
     }
+    await linkedFile?.settled(LINKED_WAIT_MS);
     if (host) rememberHostDoc(link.room, null);
     location.assign(new URL('./', location.href).href);
   };
@@ -252,7 +265,11 @@ export async function bootLive(root: HTMLElement, deps: LiveDeps): Promise<void>
   session.attachEditor(editor);
   autosaver = new Autosaver(editor, signal);
   // A lock (auto lock, or the library taken by another tab) reloads the page: the pen holder's edits go out first.
-  setSaveBeforeLock(async () => (session.holdsPen && autosaver ? autosaver.flush() : 'clean'));
+  setSaveBeforeLock(async () => {
+    const result = session.holdsPen && autosaver ? await autosaver.flush() : 'clean';
+    await linkedFile?.settled(LINKED_WAIT_MS);
+    return result;
+  });
   if (session.holdsPen) autosaver.start(bar.reportError, LIVE_AUTOSAVE_MS);
   shield.hidden = session.holdsPen;
   document.body.append(shield, bar.el);
