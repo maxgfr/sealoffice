@@ -8,8 +8,9 @@ test('the pages have a description and an icon that exists', async () => {
   for (const page of ['index.html', 'live.html']) {
     const html = await read(page);
     expect(html).toMatch(/<meta name="description" content="[^"]{40,160}" \/>/);
-    const icon = /<link rel="icon" href="\.\/([^"]+)"/.exec(html)?.[1] ?? 'none';
-    expect(await read(`public/${icon}`)).toStartWith('<svg');
+    const icons = [...html.matchAll(/<link rel="icon" href="\.\/([^"]+)"/g)].map((icon) => icon[1] ?? 'none');
+    expect(icons.filter((icon) => icon.endsWith('.svg'))).not.toEqual([]);
+    for (const icon of icons) expect(await read(`public/${icon}`)).toStartWith(icon.endsWith('.ico') ? '\0\0\x01\0' : '<svg');
   }
 });
 
