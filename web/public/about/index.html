@@ -48,6 +48,7 @@ footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px so
 <li>Search, sort and put documents in folders from the home screen.</li>
 <li>Work is saved as you go, and ten earlier versions of each document are kept.</li>
 <li>Export to PDF. The converter, about 18 MB, is downloaded the first time and runs in the page.</li>
+<li>Keep the documents on a storage of your own too, encrypted first, and find them on your other devices: GitHub, GitLab, Codeberg, S3, WebDAV, or a folder of yours, synced by Google Drive or iCloud for example.</li>
 <li>In Chrome or Edge, link a document to an encrypted file on your disk that is rewritten at each save.</li>
 </ul>
 <h2>Encryption</h2>
@@ -58,7 +59,8 @@ footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px so
 <p>A live session lets several people follow the same document. One person edits at a time, and another can take over after a pause of five seconds. The document passes directly between the browsers, encrypted. Public relays are used to find each other, and the participants see one another’s IP address.</p>
 <h2>Limits</h2>
 <ul>
-<li>Documents are stored in this browser only. Clearing its site data deletes them, so make backups: the whole library fits in one file.</li>
+<li>Documents are stored in this browser only, unless you set up a storage of your own. Clearing its site data deletes them, so make backups: the whole library fits in one file.</li>
+<li>A storage of your own takes documents up to 20 MB each on GitHub, GitLab and Codeberg, 100 MB on the others. A larger one stays on the device. Earlier versions are not sent.</li>
 <li>If you lose both the passphrase and the recovery key, nobody can open the library.</li>
 <li>There is no printing. Export a PDF and print that, knowing that its layout can differ slightly from the screen.</li>
 <li>The editor needs WebGPU or WebGL2. Without them you can still import, export and back up.</li>
@@ -68,9 +70,9 @@ footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px so
 <h3>Can Microsoft Office open the files?</h3>
 <p>Yes. You download .docx, .xlsx or .pptx files, protected by a password if you want. LibreOffice opens them too.</p>
 <h3>Will I find my documents on another computer?</h3>
-<p>Not automatically. Move them with a backup, an encrypted file or a share link.</p>
+<p>Yes, once you have set up a storage of your own in Settings and entered its setup code on the other computer. Otherwise, move them with a backup, an encrypted file or a share link.</p>
 <h3>Does it send anything over the network?</h3>
-<p>The page only contacts its own site, to load the application. A live session is the exception: it connects to relays and to the people you invited.</p>
+<p>The page only contacts its own site, to load the application. There are two exceptions, and you start both. A storage of your own receives your documents, encrypted first. A live session connects to relays and to the people you invited.</p>
 <h3>Who makes the editor?</h3>
 <p>The document editor is ibisOffice, by ibis inc., with changes. sealoffice is a separate project and is not affiliated with that company.</p>
 <h3>Is it free?</h3>

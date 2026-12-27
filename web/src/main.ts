@@ -16,6 +16,7 @@ import { protectDialog, resumeNewKey, settingsDialog } from './settings';
 import { OpfsStore } from './store';
 import { DiskLinks, diskLinksSupported, IdbHandleStore } from './diskfile';
 import { parseShare, type SharedLink } from './share';
+import { changed as changedToSync, changedSoon, holdLibrary, type SyncPage } from './sync-switch';
 import { CHANNEL_NAME, TabGuard } from './tabguard';
 import { alert, button, closeMenus, errorMessage, h } from './ui';
 import { type DocEntry, Vault } from './vault';
@@ -320,6 +321,7 @@ async function boot(root: HTMLElement): Promise<void> {
     // All of them: File > New may have put another document in the place of a locked one.
     vault.forgetDocKeys();
     showHome(autosaver ? (flushed ? 'Saved' : 'Not saved') : '');
+    changedSoon();
   }
   /** Hands `doc` to the editor, starting it on the first document. */
   async function openInEditor(doc: OpenDoc): Promise<void> {
@@ -347,6 +349,8 @@ async function boot(root: HTMLElement): Promise<void> {
   async function openEntry(entry: DocEntry): Promise<void> {
     // The key of a locked `entry` is kept only if it ends up on screen in the editor.
     await actions.withDoc(entry, async () => {
+      // First: a sync could replace the document between its reading and its opening.
+      await editorLoad;
       // Saved first: when `entry` is the open document, its latest changes are read back.
       const doc = await savedThenRead({ id: entry.id, name: entry.name, bytes: new Uint8Array() },
         () => actions.saveOpenDoc('Open'), (id) => vault.read(id));
@@ -378,9 +382,65 @@ async function boot(root: HTMLElement): Promise<void> {
     await openInEditor({ id: renamed.id, name: renamed.name, bytes });
   }
 
+  /** Changed on another device, with a file on disk to rewrite. */
+  const toFollow = new Set<string>();
+  const syncPage: SyncPage = {
+    settle: async () => {
+      if (!autosaver || bridge.current === null) return true;
+      return autosaver.flush().then((result) => result === 'saved' || result === 'clean', () => false);
+    },
+    unsaved: () => (autosaver?.dirty || bridge.saving ? bridge.current : null),
+    replaced: async (id, name, change) => {
+      if (change !== 'details') toFollow.add(id);
+      if (bridge.current !== id || !running) return;
+      // The editor may still be starting with the document as it was.
+      await running;
+      if (bridge.current !== id) return;
+      const onScreen = !document.body.classList.contains('at-home');
+      const entry = vault.entry(id);
+      if (!entry) {
+        // The next save makes a new document of it (savetracker.ts): nothing typed is lost.
+        if (onScreen) {
+          void alert('Deleted on another device', `"${name}" is no longer in the library. What is on screen is still here: ` +
+            'change it, and it is saved as a new document.');
+        }
+        return;
+      }
+      bridge.renamed(entry.name);
+      if (change === 'details') return;
+      if (!vault.isDocOpen(id)) {
+        // Not waited for: it may ask the user, and the sync would wait with it.
+        if (onScreen) {
+          actions.run(async () => {
+            await goHome();
+            await alert('Locked on another device', `"${entry.name}" now has its own passphrase. Open it again to enter it.`);
+          });
+        }
+        return;
+      }
+      const bytes = await vault.read(id);
+      const editor = await editorLoad;
+      if (bridge.current !== id) return;
+      if (autosaver?.dirty || bridge.saving) {
+        void alert('Changed on another device', `"${entry.name}" was changed on another device while you were typing. ` +
+          'What is on screen is kept; the other version is in the version history.');
+        return;
+      }
+      replaceDocument(editor, bridge.track({ id, name: entry.name, bytes }), bytes);
+    },
+    synced: () => {
+      changed();
+      const ids = [...toFollow];
+      toFollow.clear();
+      actions.run(() => actions.followLinks(ids));
+    },
+  };
+
   bridge.install();
+  vault.onChange = () => changedToSync(bridge.saving);
   if (links) bridge.setAfterSave((id, bytes) => links.write(id, bytes));
   showHome();
+  holdLibrary(vault, syncPage);
   await resumeNewKey(vault, links).catch((error: unknown) => {
     console.error(error);
     return alert('Could not show the new recovery key', `${errorMessage(error)}. Settings shows it for your passphrase.`);
@@ -431,6 +491,7 @@ function startAutosave(editor: EditorModule, bridge: Bridge, appbar: AppBar): Au
     if (document.visibilityState !== 'hidden') return;
     autosaver.flush().then((result) => {
       if (result === 'timeout') report(new Error('the save did not finish'));
+      changedSoon();
     }, report);
   });
   window.addEventListener('beforeunload', (event) => {

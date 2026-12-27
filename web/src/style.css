@@ -333,6 +333,19 @@ ul.doc-list .doc-more { position: static; }
 .settings-section:first-child { border-top: none; padding-top: 0; }
 .settings-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .settings-section button.link { font-weight: 400; color: var(--accent); }
+/* Around localkeep's panel, not on it: it has an --accent, a --muted and a --danger of its own, made of these. */
+.own-storage {
+  --lk-accent: var(--accent);
+  --lk-on-accent: var(--accent-text);
+  --lk-bg: var(--surface);
+  --lk-fg: var(--text);
+  --lk-muted: var(--muted);
+  /* Around the fields too: the app's own borders are too faint for that. */
+  --lk-line: color-mix(in srgb, var(--text) 55%, var(--surface));
+  --lk-danger: var(--danger);
+  --lk-radius: var(--radius);
+}
+.own-storage localkeep-panel { font-size: 15px; padding: 0 0 12px; }
 
 /* Live session bar (live.html). */
 .pill {

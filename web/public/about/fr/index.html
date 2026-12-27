@@ -48,6 +48,7 @@ footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px so
 <li>Depuis l’accueil, cherchez, triez et rangez les documents dans des dossiers.</li>
 <li>Le travail est enregistré au fur et à mesure, et dix versions précédentes de chaque document sont gardées.</li>
 <li>Exportez en PDF. Le convertisseur, environ 18 Mo, est téléchargé la première fois et tourne dans la page.</li>
+<li>Gardez aussi les documents sur un stockage à vous, chiffrés avant de partir, et retrouvez-les sur vos autres appareils : GitHub, GitLab, Codeberg, S3, WebDAV, ou un dossier à vous, synchronisé par Google Drive ou iCloud par exemple.</li>
 <li>Dans Chrome ou Edge, liez un document à un fichier chiffré de votre disque, réécrit à chaque enregistrement.</li>
 </ul>
 <h2>Le chiffrement</h2>
@@ -58,7 +59,8 @@ footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px so
 <p>Une session en direct permet à plusieurs personnes de suivre le même document. Une seule écrit à la fois, et une autre peut prendre la main après une pause de cinq secondes. Le document passe directement d’un navigateur à l’autre, chiffré. Des relais publics servent à se trouver, et les participants voient l’adresse IP des autres.</p>
 <h2>Limites</h2>
 <ul>
-<li>Les documents sont gardés dans ce navigateur seulement. Effacer les données du site les supprime. Faites donc des sauvegardes : toute la bibliothèque tient dans un fichier.</li>
+<li>Les documents sont gardés dans ce navigateur seulement, sauf si vous configurez un stockage à vous. Effacer les données du site les supprime. Faites donc des sauvegardes : toute la bibliothèque tient dans un fichier.</li>
+<li>Un stockage à vous accepte des documents de 20 Mo au plus sur GitHub, GitLab et Codeberg, de 100 Mo sur les autres. Un document plus gros reste sur l’appareil. Les versions antérieures ne sont pas envoyées.</li>
 <li>Si vous perdez la phrase secrète et la clé de secours, personne ne peut ouvrir la bibliothèque.</li>
 <li>L’impression n’existe pas. Exportez un PDF et imprimez-le, en sachant que sa mise en page peut différer un peu de l’écran.</li>
 <li>L’éditeur a besoin de WebGPU ou de WebGL2. Sans eux, vous pouvez encore importer, exporter et sauvegarder.</li>
@@ -68,9 +70,9 @@ footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px so
 <h3>Microsoft Office peut-il ouvrir les fichiers ?</h3>
 <p>Oui. Vous téléchargez des fichiers .docx, .xlsx ou .pptx, protégés par un mot de passe si vous le souhaitez. LibreOffice les ouvre aussi.</p>
 <h3>Vais-je retrouver mes documents sur un autre ordinateur ?</h3>
-<p>Pas automatiquement. Transportez-les avec une sauvegarde, un fichier chiffré ou un lien de partage.</p>
+<p>Oui, une fois que vous avez configuré un stockage à vous dans les réglages (« Settings ») et saisi son code de configuration sur l’autre ordinateur. Sinon, transportez-les avec une sauvegarde, un fichier chiffré ou un lien de partage.</p>
 <h3>Des données partent-elles sur le réseau ?</h3>
-<p>La page ne contacte que son propre site, pour charger l’application. Une session en direct fait exception : elle se connecte à des relais et aux personnes invitées.</p>
+<p>La page ne contacte que son propre site, pour charger l’application. Il y a deux exceptions, et c’est vous qui les lancez. Un stockage à vous reçoit vos documents, chiffrés avant de partir. Une session en direct se connecte à des relais et aux personnes invitées.</p>
 <h3>Qui fait l’éditeur ?</h3>
 <p>L’éditeur de documents est ibisOffice, de la société ibis inc., avec des modifications. sealoffice est un projet distinct, sans lien avec cette société.</p>
 <h3>Est-ce gratuit ?</h3>

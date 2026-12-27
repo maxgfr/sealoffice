@@ -18,7 +18,8 @@ seal-pdf wasm modules (including how seal-crypto uses pqbox: key wrapping,
 the passphrase file format, sealed boxes and live-session encryption), the
 page and service worker code (including `live.html` and live sessions), the
 recovery key, passkey and share-link key handling,
-encrypted exports and backups, the Content Security Policy, and the build and
+encrypted exports and backups, how the documents go to a storage of the user's
+own (with localkeep), the Content Security Policy, and the build and
 deployment pipeline.
 
 ## Threat model in brief
@@ -34,6 +35,11 @@ deployment pipeline.
   key or the passkey.
 - **Locked document.** Must not be readable without its own passphrase, even
   with the library key or the recovery key. There is no recovery by design.
+- **Your own storage.** What is there must not be readable without the setup
+  code or the key it holds, nor must the access to it be readable from a copy
+  of a protected library. Whoever has the setup code can read and change what
+  is there, except the contents of locked documents. A document that comes from
+  there must not make the library unreadable.
 - **Encrypted export.** A `.pqb` or Office-protected download must not be
   readable without the passphrase or password chosen for it.
 - **Harvest now, decrypt later.** Everything sealoffice encrypts with a key
@@ -52,7 +58,8 @@ deployment pipeline.
 - **Not audited.** pqbox and the post-quantum crates it builds on have not
   been independently audited; see pqbox's threat model
   (https://github.com/maxgfr/pqbox/blob/main/THREAT_MODEL.md). Report
-  problems in pqbox itself to https://github.com/maxgfr/pqbox/security.
+  problems in pqbox itself to https://github.com/maxgfr/pqbox/security, and
+  in localkeep to https://github.com/maxgfr/localkeep/security.
 
 See the README's security model for details and known limits.
 

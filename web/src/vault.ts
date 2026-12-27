@@ -19,6 +19,11 @@
 //   new-key.json       plaintext, no secret: a new library key was drawn and
 //                      its recovery form not shown yet (`unseenKey`); a
 //                      version that does not know the file leaves it alone
+//   sync-key.pqb       once a storage of the user's own is set up (sync.ts): the
+//                      key of what localkeep keeps in this browser, sealed to
+//                      the key of a protected library; sync-key.pqb.next is the
+//                      same for a new library key, written before its commit
+import type { BackupDoc } from './backup';
 import type { SealCrypto, SealIdentity } from './crypto';
 import type { BlobStore } from './store';
 
@@ -76,6 +81,8 @@ const NEXT_INDEX_KEY = 'index.pqb.next';
 const PASSKEY_INFO_KEY = 'passkey.json';
 const PASSKEY_IDENTITY_KEY = 'identity.passkey.pqb';
 const NEW_KEY_NOTICE = 'new-key.json';
+const SYNC_KEY = 'sync-key.pqb';
+const NEXT_SYNC_KEY = 'sync-key.pqb.next';
 
 /** How the library got its key: protected for the first time, or its passphrase changed. */
 export type KeyChange = 'protected' | 'changed';
@@ -143,6 +150,8 @@ export class Vault {
   /** Whether the index just loaded was an older format, to rewrite as the current one. */
   private migrated = false;
   private queue: Promise<unknown> = Promise.resolve();
+  /** Called once a document, its name, its folder or its lock was changed here, but by `replaceWhole`. */
+  onChange: (() => void) | null = null;
 
   constructor(
     private readonly store: BlobStore,
@@ -199,6 +208,8 @@ export class Vault {
       if (!raw) throw new Error('no vault here');
       const identity = this.seal.Identity.from_secret_key(new TextDecoder().decode(raw));
       await this.openWith(identity, false);
+      // Left by a version that does not know it: this key in the clear would open it.
+      await this.dropSyncKey();
     });
   }
 
@@ -241,6 +252,9 @@ export class Vault {
         checkOpen();
       }
       const json = JSON.stringify({ version: INDEX_VERSION, docs: entries });
+      const syncKey = await this.openSyncKey(old);
+      checkOpen();
+      if (syncKey) await this.store.put(NEXT_SYNC_KEY, next.encrypt(syncKey));
       // Before the commit, which it must not miss; without one it names a key the library does not have.
       const notice = { key: this.keyId(next), change: this.protectedLibrary ? 'changed' : 'protected' };
       await this.store.put(NEW_KEY_NOTICE, new TextEncoder().encode(JSON.stringify(notice)));
@@ -269,6 +283,8 @@ export class Vault {
       this.replaceIdentity(next);
       this.protectedLibrary = true;
       this.entries = entries;
+      // The copy the old key opens goes now; else when the key is next asked for.
+      await this.openSyncKey(next).catch((error: unknown) => console.warn('could not replace the key of the sync:', error));
     } else {
       next.free(); // Locked since the commit: it stays locked, under the new passphrase.
     }
@@ -310,15 +326,51 @@ export class Vault {
     });
   }
 
-  /** Deletes the passkey and the wrapped key; identity.pqb last, as the passkey needs it. */
+  /** Deletes the passkey, the key of the sync (never kept beside a key in the clear) and the wrapped key; identity.pqb last, as the others need it. */
   private async dropProtection(): Promise<void> {
     await this.dropPasskey();
+    await this.dropSyncKey();
     await this.store.delete(IDENTITY_KEY);
   }
 
   private async dropPasskey(): Promise<void> {
     await this.store.delete(PASSKEY_INFO_KEY);
     await this.store.delete(PASSKEY_IDENTITY_KEY);
+  }
+
+  private async dropSyncKey(): Promise<void> {
+    for (const name of [SYNC_KEY, NEXT_SYNC_KEY]) if (await this.store.get(name)) await this.store.delete(name);
+  }
+
+  /** The key of what localkeep keeps in this browser; null when there is none, or none that this library opens. */
+  syncKey(): Promise<Uint8Array | null> {
+    return this.serial(async () => this.openSyncKey(this.requireIdentity()));
+  }
+
+  /** Keeps that key, sealed to the library's; for a protected library only. */
+  setSyncKey(key: Uint8Array): Promise<void> {
+    return this.serial(async () => {
+      const identity = this.requireIdentity();
+      if (!this.protectedLibrary) throw new Error('protect the library first');
+      await this.store.put(SYNC_KEY, identity.encrypt(key));
+      await this.store.delete(NEXT_SYNC_KEY);
+    });
+  }
+
+  /** `syncKey`, once the copy written for a new library key took the place of the other. */
+  private async openSyncKey(identity: SealIdentity): Promise<Uint8Array | null> {
+    if (!this.protectedLibrary) return null;
+    for (const name of [NEXT_SYNC_KEY, SYNC_KEY]) {
+      const sealed = await this.store.get(name);
+      if (!sealed || !opens(identity, sealed)) continue;
+      const key = identity.decrypt(sealed);
+      if (name === NEXT_SYNC_KEY) {
+        await this.store.put(SYNC_KEY, sealed);
+        await this.store.delete(NEXT_SYNC_KEY);
+      }
+      return key;
+    }
+    return null;
   }
 
   /**
@@ -638,10 +690,80 @@ export class Vault {
       this.requireIdentity();
       const entry = this.findEntry(id);
       if (!entry.lock) throw new Error('this document is not locked');
-      const ciphertext = await this.store.get(entry.blob);
-      if (!ciphertext) throw new DamagedDocError(`"${entry.name}" is missing from storage`);
-      if (this.seal.sha256_hex(ciphertext) !== entry.sha256) throw new DamagedDocError(`"${entry.name}" failed its integrity check`);
-      return { wrapped: entry.lock.wrapped, ciphertext };
+      return { wrapped: entry.lock.wrapped, ciphertext: await this.readSealed(`"${entry.name}"`, entry) };
+    });
+  }
+
+  /** Document `id` as a backup holds it, a locked one as its ciphertext; null when there is none. */
+  whole(id: string): Promise<BackupDoc | null> {
+    return this.serial(async () => {
+      const identity = this.requireIdentity();
+      const entry = this.entries.find((e) => e.id === id);
+      return entry ? this.wholeOf(identity, entry) : null;
+    });
+  }
+
+  private async wholeOf(identity: SealIdentity, entry: DocEntry): Promise<BackupDoc> {
+    const label = `"${entry.name}"`;
+    return asWhole(entry, entry.lock ? await this.readSealed(label, entry) : await this.readBlob(identity, label, entry));
+  }
+
+  /**
+   * Makes document `id` what `doc` says, dates included, or deletes it for a null `doc`; only while it still is `expected`
+   * (null: there is none). The bytes replaced become a version. When the lock is not the same, the earlier versions go:
+   * they are encrypted to a key that no longer opens the document, or that must not open it any more.
+   * `last` runs right before the index is written, and stops it all when it throws. Resolves to what the library then
+   * holds, null once deleted; to undefined when nothing was written.
+   */
+  replaceWhole(id: string, doc: BackupDoc | null, expected: BackupDoc | null, last: () => void): Promise<BackupDoc | null | undefined> {
+    return this.serial(async () => {
+      const identity = this.requireIdentity();
+      const existing = this.entries.find((e) => e.id === id);
+      const here = existing ? await this.wholeOf(identity, existing) : null;
+      if (!sameWhole(here, expected)) return undefined;
+      const previous = this.entries;
+      const others = previous.filter((e) => e.id !== id);
+      let entry: DocEntry | null = null;
+      if (doc) {
+        const sameKey = existing !== undefined && existing.lock?.wrapped === doc.lock?.wrapped;
+        const folder = doc.folder === undefined ? undefined : checkFolder(doc.folder) || undefined;
+        // A locked document comes without it, and nothing in the app takes it away.
+        const officePassword = doc.officePassword ?? existing?.officePassword;
+        entry = {
+          id,
+          name: checkName(doc.name),
+          size: doc.lock?.size ?? doc.bytes.length,
+          created: doc.created,
+          modified: doc.modified,
+          sha256: '',
+          blob: '',
+          ...(folder === undefined ? {} : { folder }),
+          ...(officePassword === undefined ? {} : { officePassword }),
+          versions: [],
+          ...(doc.lock ? { lock: { wrapped: doc.lock.wrapped } } : {}),
+        };
+        if (existing && here && sameKey && sameBytes(here.bytes, doc.bytes)) {
+          Object.assign(entry, { blob: existing.blob, sha256: existing.sha256, versions: existing.versions });
+        } else {
+          const ct = doc.lock ? doc.bytes : identity.encrypt(doc.bytes);
+          Object.assign(entry, { blob: docKey(id), sha256: this.seal.sha256_hex(ct) });
+          if (existing && sameKey) entry.versions = thinned([asVersion(existing), ...existing.versions]);
+          await this.store.put(entry.blob, ct);
+          if (this.identity !== identity) throw new VaultLockedError();
+        }
+      }
+      this.entries = entry ? [...others, entry] : others;
+      try {
+        await this.saveIndex(last);
+      } catch (error) {
+        // `lock` is not queued: what it emptied stays empty.
+        if (this.identity === identity) this.entries = previous;
+        throw error;
+      }
+      if (existing?.lock?.wrapped !== entry?.lock?.wrapped || !entry) this.forgetDocKey(id);
+      const kept = new Set(entry ? [entry.blob, ...entry.versions.map((v) => v.blob)] : []);
+      for (const ref of existing ? [existing, ...existing.versions] : []) if (!kept.has(ref.blob)) await this.dropBlob(ref.blob);
+      return entry && doc ? asWhole(entry, doc.bytes) : null;
     });
   }
 
@@ -795,6 +917,7 @@ export class Vault {
       }
       this.docKeys.get(id)?.free();
       this.docKeys.delete(id);
+      this.onChange?.();
       for (const key of [entry.blob, ...entry.versions.map((v) => v.blob)]) await this.dropBlob(key);
     });
   }
@@ -820,7 +943,7 @@ export class Vault {
    */
   private async clearRemains(): Promise<void> {
     const old = (await this.store.list()).filter((key) => key === INDEX_KEY || isSweepable(key));
-    for (const key of [...old, PASSKEY_INFO_KEY, PASSKEY_IDENTITY_KEY, NEW_KEY_NOTICE]) await this.store.delete(key);
+    for (const key of [...old, PASSKEY_INFO_KEY, PASSKEY_IDENTITY_KEY, NEW_KEY_NOTICE, SYNC_KEY, NEXT_SYNC_KEY]) await this.store.delete(key);
   }
 
   /** Waits for pending vault work, then frees the key. */
@@ -850,12 +973,17 @@ export class Vault {
   }
 
   private async readBlob(identity: SealIdentity, label: string, ref: { blob: string; sha256: string }): Promise<Uint8Array> {
+    return identity.decrypt(await this.readSealed(label, ref));
+  }
+
+  /** The ciphertext `ref` names, as it was written. */
+  private async readSealed(label: string, ref: { blob: string; sha256: string }): Promise<Uint8Array> {
     const blob = await this.store.get(ref.blob);
     if (!blob) throw new DamagedDocError(`${label} is missing from storage`);
     if (this.seal.sha256_hex(blob) !== ref.sha256) {
       throw new DamagedDocError(`${label} failed its integrity check`);
     }
-    return identity.decrypt(blob);
+    return blob;
   }
 
   private async writeNow(
@@ -871,7 +999,7 @@ export class Vault {
     const ct = identity.encrypt(bytes);
     const now = Date.now();
     const kept = existing
-      ? [{ blob: existing.blob, sha256: existing.sha256, size: existing.size, modified: existing.modified }, ...existing.versions]
+      ? [asVersion(existing), ...existing.versions]
       : [];
     const entry: DocEntry = {
       id: existing?.id ?? newId(),
@@ -897,6 +1025,7 @@ export class Vault {
       this.entries = previous;
       throw error;
     }
+    this.onChange?.();
     for (const dropped of kept.filter((v) => !entry.versions.includes(v))) await this.dropBlob(dropped.blob);
     return copyEntry(entry);
   }
@@ -911,6 +1040,7 @@ export class Vault {
       this.entries = previous;
       throw error;
     }
+    this.onChange?.();
   }
 
   /** The key `entry`'s blobs are encrypted to: its own when locked, else the library's. */
@@ -934,6 +1064,7 @@ export class Vault {
       this.entries = previous;
       throw error;
     }
+    this.onChange?.();
     return copyEntry(updated);
   }
 
@@ -998,7 +1129,8 @@ export class Vault {
     return docs;
   }
 
-  private async saveIndex(): Promise<void> {
+  /** `last` runs right before the index is written, and stops that when it throws. */
+  private async saveIndex(last?: () => void): Promise<void> {
     const identity = this.requireIdentity();
     const json = JSON.stringify({ version: INDEX_VERSION, docs: this.entries });
     // Before any await: `lock` empties the entries and frees the key.
@@ -1007,6 +1139,7 @@ export class Vault {
     const committing = (await this.store.get(NEXT_IDENTITY_KEY)) !== null;
     if (this.identity !== identity) throw new VaultLockedError();
     if (committing || (stored && !opens(identity, stored))) throw new LibraryReplacedError();
+    last?.();
     await this.store.put(INDEX_KEY, sealed);
   }
 }
@@ -1046,6 +1179,39 @@ export function thinned<T extends { modified: number }>(versions: T[]): T[] {
  */
 export function isSweepable(key: string): boolean {
   return key.startsWith(DOCS_PREFIX) && key.endsWith(DOC_SUFFIX) && !key.slice(DOCS_PREFIX.length).includes('/');
+}
+
+/** The stored bytes of `entry`, as a version of it. */
+function asVersion({ blob, sha256, size, modified }: DocEntry): VersionEntry {
+  return { blob, sha256, size, modified };
+}
+
+/** `entry` as a backup holds it, with its `bytes`: the ciphertext of a locked one. */
+function asWhole(entry: DocEntry, bytes: Uint8Array): BackupDoc {
+  return {
+    name: entry.name,
+    ...(entry.folder === undefined ? {} : { folder: entry.folder }),
+    // Whoever opens the backup, or the storage, could open the Office file that the locked document came from.
+    ...(entry.officePassword === undefined || entry.lock ? {} : { officePassword: entry.officePassword }),
+    created: entry.created,
+    modified: entry.modified,
+    bytes,
+    ...(entry.lock ? { lock: { wrapped: entry.lock.wrapped, size: entry.size } } : {}),
+  };
+}
+
+export function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((byte, i) => byte === b[i]);
+}
+
+export function sameLock(a: BackupDoc['lock'], b: BackupDoc['lock']): boolean {
+  return a?.wrapped === b?.wrapped && a?.size === b?.size;
+}
+
+export function sameWhole(a: BackupDoc | null, b: BackupDoc | null): boolean {
+  if (!a || !b) return a === b;
+  return a.name === b.name && a.folder === b.folder && a.officePassword === b.officePassword && a.created === b.created &&
+    a.modified === b.modified && sameLock(a.lock, b.lock) && sameBytes(a.bytes, b.bytes);
 }
 
 function errorText(error: unknown): string {
@@ -1140,7 +1306,7 @@ function parseIndex(json: string): { version: number; docs: DocEntry[] } {
     const r = raw as Record<string, unknown>;
     const id = r.id;
     if (
-      typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id) ||
+      typeof id !== 'string' || !isDocId(id) ||
       typeof r.name !== 'string' ||
       typeof r.size !== 'number' ||
       typeof r.created !== 'number' ||
@@ -1178,6 +1344,10 @@ function parseIndex(json: string): { version: number; docs: DocEntry[] } {
     };
   });
   return { version, docs };
+}
+
+export function isDocId(id: string): boolean {
+  return /^[0-9a-f-]{36}$/.test(id);
 }
 
 function isLock(lock: unknown): lock is { wrapped: string } {

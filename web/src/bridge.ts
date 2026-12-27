@@ -198,6 +198,11 @@ export class Bridge {
     return this.tracker.opened(doc);
   }
 
+  /** The library's name of the open document changed, not the one the editor has: its next save gives it. */
+  renamed(name: string): void {
+    this.name = name;
+  }
+
   private async save(name: string, bytes: Uint8Array, saveAs: boolean): Promise<string | null> {
     this.writing++;
     const handed = { name: this.tracker.storedName(name), bytes };

@@ -69,13 +69,15 @@ const rels = (entries: [id: string, type: string, target: string][]) =>
   entries.map(([id, type, target]) => `<Relationship Id="${id}" Type="${DOC_REL}/${type}" Target="${target}"/>`).join('') +
   '</Relationships>';
 
-export function minimalDocx(text: string): Uint8Array {
+/** `more`: other files of the package, by path. */
+export function minimalDocx(text: string, more: Record<string, string> = {}): Uint8Array {
   return zip({
     '[Content_Types].xml': contentTypes({ 'word/document.xml': 'wordprocessingml.document.main+xml' }),
     '_rels/.rels': rels([['rId1', 'officeDocument', 'word/document.xml']]),
     'word/document.xml':
       `${XML}<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
       `<w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body></w:document>`,
+    ...more,
   });
 }
 

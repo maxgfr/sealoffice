@@ -1,8 +1,9 @@
 # sealoffice
 
 An office suite for Word, Excel and PowerPoint files that runs entirely in the
-browser. Your documents stay on your device, and you can encrypt them as much
-as you need: the whole library, one document, or a single export.
+browser. Your documents stay on your device unless you set up a storage of your
+own, and you can encrypt them as much as you need: the whole library, one
+document, or a single export.
 
 [![Demo: a budget total follows a changed number, a job offer is edited and turned into a passphrase-protected link, then the library is locked](docs/demo.webp)](https://sealoffice.maxgfr.fr/)
 
@@ -19,7 +20,7 @@ Powered by [ibisOffice](https://github.com/ibisjp/ibis-office).
 - Opens, edits and saves `.docx`, `.xlsx` and `.pptx` files with the ibisOffice
   editor compiled to WebAssembly. The editor has an app bar with the document
   name, save state, Share, Download and more.
-- Stores documents only in the browser's Origin Private File System (OPFS),
+- Stores documents in the browser's Origin Private File System (OPFS),
   each one encrypted with [pqbox](https://github.com/maxgfr/pqbox), a
   post-quantum toolkit (suite `pqbox-max`, see [Cryptography](#cryptography)).
 - Imports plain Office files, password-protected Office files (Agile
@@ -31,6 +32,11 @@ Powered by [ibisOffice](https://github.com/ibisjp/ibis-office).
   few minutes in detail, then further and further apart, back to the first.
 - Backs up the whole library as one file, `sealoffice-backup-YYYY-MM-DD.tar.pqb`,
   and restores it.
+- Keeps the documents on a storage of your own too, if you set one up in
+  Settings: GitHub, GitLab, Codeberg, S3, WebDAV, or a folder of yours, synced
+  by Google Drive or iCloud for example. They are encrypted first, with
+  [localkeep](https://github.com/maxgfr/localkeep), and merged between your
+  devices (see [Your own storage](#your-own-storage)).
 - Links a document to an encrypted file on disk and keeps it in sync (Chrome
   and Edge only).
 - Shares a document as an encrypted link, with the key in the link or sent
@@ -51,6 +57,37 @@ Powered by [ibisOffice](https://github.com/ibisjp/ibis-office).
   app: the first PDF export needs a connection to fetch it, checked against
   the deploy's SHA-256 before use; later exports work offline.
 - Printing is not available: export a PDF and print it.
+
+## Your own storage
+
+Off until you set it up in Settings, for a protected library only. Without it
+nothing of this section is loaded, and nothing is asked of the network.
+
+- **What goes there:** each document as it is now, with its name, folder, dates
+  and Office password. A locked document goes as the ciphertext it is, without
+  its Office password.
+- **What does not:** the earlier versions, the passphrase, the recovery key,
+  the passkey, the links to files on disk and the settings. Each device has its
+  own.
+- **On a new device**, create a library with any passphrase, then give the
+  setup code in Settings. It holds the access to the storage and the key: keep
+  it as you would a password.
+- **When a sync replaces a document here**, what it replaces stays in its
+  version history. The history goes when the document was locked, unlocked, or
+  locked again with another passphrase, on the other device: it is encrypted
+  for a key that is no longer the document's.
+- **Changed on two devices at once**, the version edited last is kept, and the
+  other is set aside: Settings lists it on every device, to put it back.
+- **Sizes.** A document can take 20 MB on GitHub, GitLab and Codeberg (500 MB in
+  all), 100 MB on S3, WebDAV and a folder (5 GB in all). One that does not fit
+  stays on the device, and Settings names it.
+- The open document is sent when you leave it, or every 10 minutes: a storage
+  keeps every version of a document over 64 KB that it was sent, and sealoffice
+  never deletes them.
+- A live session does not sync: its document goes the next time the library is
+  opened.
+- Every document is decrypted in memory during a sync, so a library of several
+  hundred megabytes makes it slow.
 
 ## Encryption, three levels
 
@@ -106,6 +143,10 @@ exceptions listed further down:
 
 What does not go through pqbox, and why:
 
+- **What localkeep keeps in this browser** (the settings of your own storage,
+  what it last saw there, its safety copies) is encrypted with the browser's
+  AES-256-GCM under a random key, itself sealed to the library key
+  (`sync-key.pqb`). What it sends is sealed with pqbox's JavaScript build.
 - **Password-protected Office files** use Office Agile encryption (AES, SHA-512,
   HMAC), which the Office file format imposes so that Office and LibreOffice
   can open them.
@@ -195,7 +236,14 @@ have not been independently audited; see pqbox's
   its origin and nothing else (the PDF converter too, on the first PDF
   export). A Content Security Policy restricts scripts, connections and
   frames to the same origin.
-- **Live sessions are the exception.** Only `live.html` opens network
+- **Your own storage is the first exception**, once you have set it up. The page
+  itself still connects to nothing else: a frame, `localkeep.html`, does it for
+  it under a policy of its own; it has the access to your storage, and gets the
+  documents already sealed. The storage, and whoever can read it, sees how many
+  files there are, their sizes and when they change, never a name or a content. Removing the protection of the library
+  disconnects it first, since the key of its settings would then be in the
+  clear.
+- **Live sessions are the other.** Only `live.html` opens these network
   connections, and only while you are in a session. Peers find each other
   through [Trystero](https://github.com/dmotz/trystero) over third-party
   Nostr relays, and connect with WebRTC using public STUN servers. Document
@@ -223,9 +271,9 @@ have not been independently audited; see pqbox's
   [move.html](https://sealoffice.maxgfr.fr/move.html) copies it to the new
   address and leaves the old copy where it is. Protect the library if that
   matters to you, and give a self-hosted copy an origin of its own.
-- Clearing site data deletes the library. Make backups, and keep the recovery
-  key. Clearing data for the old address, `maxgfr.github.io`, clears every
-  project's data at once.
+- Clearing site data deletes the library. Make backups or set up a storage of
+  your own, and keep the recovery key and the setup code. Clearing data for the
+  old address, `maxgfr.github.io`, clears every project's data at once.
 - A passkey only works at the address it was made for. A library copied from
   the old address opens with its passphrase or its recovery key; then remove
   the passkey in Settings and add a new one.
@@ -316,6 +364,9 @@ Tests:
 cargo test -p seal-crypto -p seal-pdf
 scripts/build.sh --crypto-only && (cd web && bun test)
 ```
+
+In Chrome, against a built `dist/`: `bun run test:e2e`, `test:e2e:sync`,
+`test:e2e:sw`, `test:e2e:word` and `test:e2e:live`, from `web/`.
 
 ## Credits and license
 

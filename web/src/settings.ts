@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The Settings dialog: how the library is protected (passphrase, recovery key,
-// passkey, auto-lock), backup and restore, storage, and deleting everything.
+// passkey, auto-lock), backup and restore, a storage of the user's own, the
+// space used, and deleting everything.
 import type { DiskLinks } from './diskfile';
 import type { DocActions } from './docactions';
 import { download } from './exporter';
@@ -8,6 +9,7 @@ import {
   autoLockDialog, holdLock, MIN_PASSPHRASE, persistStorage, recoveryKeyDialog, showRecoveryKeyDialog, wipeDialog,
 } from './lock';
 import { prfSupported, registerPasskey } from './passkey';
+import { sync } from './sync-switch';
 import { alert, button, confirm, errorMessage, form, formatSize, h, modal } from './ui';
 import { type KeyChange, recoveryKeyFile, type Vault } from './vault';
 
@@ -148,7 +150,8 @@ export async function changePassphraseDialog(vault: Vault, links: DiskLinks | nu
     text: 'Every document is encrypted again with a new key, protected by the new passphrase. You get a new recovery key ' +
       `next${hadPasskey ? ', and the passkey is removed: add it again in Settings' : ''}. ` +
       'The old passphrase and recovery key still open old copies of this library, not what you write from now on. ' +
-      `${OLD_KEY_FILES} Backups keep the passphrase each was made with.`,
+      `${OLD_KEY_FILES} Backups keep the passphrase each was made with.` +
+      (sync.isSetUp() ? ' The setup code of your own storage stays the same: whoever has an old copy of this library can find it there.' : ''),
     fields: [
       { name: 'old', label: 'Current passphrase', type: 'password', autocomplete: 'current-password' },
       { name: 'new', label: 'New passphrase', type: 'password', autocomplete: 'new-password' },
@@ -173,12 +176,16 @@ async function unprotectDialog(vault: Vault): Promise<boolean> {
     title: 'Remove protection',
     text: 'The library key is then stored without a passphrase: anyone using this browser profile, ' +
       `or any page served from ${location.host}, can open these documents. ` +
-      'The passkey is removed; the recovery key keeps opening them. Documents locked with their own passphrase stay locked.',
+      'The passkey is removed; the recovery key keeps opening them. Documents locked with their own passphrase stay locked.' +
+      (sync.isSetUp() ? ' Your own storage is disconnected from this browser first: what is there stays, and the setup code opens it.' : ''),
     fields: [{ name: 'passphrase', label: 'Passphrase', type: 'password', autocomplete: 'current-password' }],
     acknowledge: 'I understand that the documents will no longer be protected',
     submit: 'Remove protection',
     danger: true,
     validate: async (v) => {
+      // Its settings must not be kept beside a key in the clear. Not before the passphrase is known to be right.
+      if (sync.isSetUp()) await vault.recoveryKey(v.passphrase ?? '');
+      await sync.forget();
       await vault.unprotect(v.passphrase ?? '');
       return null;
     },
@@ -191,12 +198,74 @@ export interface SettingsHost {
   changed(): void;
 }
 
-export function settingsDialog(vault: Vault, actions: DocActions, host: SettingsHost): Promise<void> {
-  return modal<void>('Settings', (close, body) => {
+/** The library on a storage of the user's own: localkeep's panel, loaded once it is set up or asked for. */
+class StorageSection {
+  readonly el = h('section', { class: 'settings-section', 'aria-labelledby': 'settings-own-storage' });
+  private readonly missing = h('p', { class: 'form-error small', role: 'status' });
+  private readonly place = h('div', { class: 'own-storage' });
+  private stop = (): void => undefined;
+  /** Which `render` is shown: one that comes meanwhile takes the place of a panel still on its way. */
+  private drawn = 0;
+
+  constructor(private readonly vault: Vault, private readonly run: (action: () => Promise<unknown>) => void) {}
+
+  /** Draws it for the library as it is now: only a protected one can hold the access to a storage. */
+  render(): void {
+    this.drawn++;
+    this.stop();
+    this.place.replaceChildren();
+    this.el.replaceChildren(
+      h('h3', { id: 'settings-own-storage' }, 'Your own storage'),
+      h('p', { class: 'muted small' },
+        'Keep the documents on a storage of yours too, and find them on your other devices: GitHub, GitLab, Codeberg, S3, WebDAV, ' +
+        'or a folder of yours, synced by Google Drive or iCloud for example. They are encrypted first. The setup code brings them to ' +
+        'a new device: keep it as you would a password. Each device keeps its own passphrase and version history, and a locked ' +
+        'document stays locked. One that is too large for the storage stays on this device, and is listed here.'),
+    );
+    if (!this.vault.isProtected) {
+      this.el.append(h('p', { class: 'small' }, 'Protect the library with a passphrase first: it also protects the access to your storage.'));
+      return;
+    }
+    this.el.append(this.missing, this.place);
+    if (sync.isSetUp()) {
+      this.run(() => this.open());
+    } else {
+      this.place.append(h('div', { class: 'settings-actions' }, button('Set up your storage…', () => this.run(() => this.open()))));
+    }
+  }
+
+  close(): void {
+    this.drawn++;
+    this.stop();
+  }
+
+  private async open(): Promise<void> {
+    const drawn = this.drawn;
+    const { getKeep, leftOut, mountPanel } = await sync.load();
+    const keep = await getKeep();
+    if (drawn !== this.drawn) return;
+    this.place.replaceChildren();
+    const unmount = mountPanel(this.place, keep, { lang: 'en', heading: 4, files: false });
+    const unsubscribe = keep.subscribe(({ target }) => {
+      const names = target ? leftOut() : [];
+      this.missing.textContent = names.length === 0 ? '' : `Damaged on this device, and left out: ${names.map((name) => `"${name}"`).join(', ')}.`;
+    });
+    this.stop = () => {
+      unmount();
+      unsubscribe();
+      this.stop = () => undefined;
+    };
+  }
+}
+
+export async function settingsDialog(vault: Vault, actions: DocActions, host: SettingsHost): Promise<void> {
+  const own = new StorageSection(vault, (action) => actions.run(action));
+  await modal<void>('Settings', (close, body) => {
     const run = (action: () => Promise<unknown>): void => actions.run(action);
     const protection = h('section', { class: 'settings-section', 'aria-labelledby': 'settings-protection' });
     const storage = h('p', { class: 'muted small' });
     const renderProtection = async (): Promise<void> => {
+      own.render();
       const heading = h('h3', { id: 'settings-protection' }, 'Protection');
       if (!vault.isProtected) {
         protection.replaceChildren(
@@ -263,6 +332,7 @@ export function settingsDialog(vault: Vault, actions: DocActions, host: Settings
           button('Restore a backup…', () => run(async () => {
             if (await actions.restore()) host.changed();
           })))),
+      own.el,
       h('section', { class: 'settings-section' }, h('h3', {}, 'Storage'), storage),
       h('section', { class: 'settings-section' },
         h('h3', {}, 'Delete all documents'),
@@ -274,7 +344,7 @@ export function settingsDialog(vault: Vault, actions: DocActions, host: Settings
     });
     renderStorage().catch((error: unknown) => console.warn('storage estimate unavailable:', error));
     queueMicrotask(() => done.focus());
-  }, undefined);
+  }, undefined).finally(() => own.close());
 }
 
 /** "Add passkey…" or "Remove passkey", when this browser supports PRF. */

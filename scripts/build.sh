@@ -146,6 +146,8 @@ bun build web/src/sw.ts --outfile dist/sw.js --minify --target browser
 # The worker each PDF conversion runs in.
 bun build web/src/pdfworker.ts --outfile dist/pdf-worker.js --minify --target browser
 cp web/index.html dist/
+# The page that reaches the user's own storage, under a policy of its own (web/src/sync.ts).
+cp web/node_modules/localkeep/dist/localkeep.html web/node_modules/localkeep/dist/localkeep-courier.js dist/
 [[ -f web/live.html ]] || die "missing web/live.html"
 cp web/live.html dist/
 for css in web/src/*.css; do
@@ -183,7 +185,7 @@ for crate, files in [("typst-assets", ["NOTICE"]), ("office2pdf", ["fonts/OFL-1.
 print("\n".join(out))
 ' >> dist/third-party-licenses.md
 
-for f in dist/index.html dist/live.html dist/main.js dist/sw.js dist/pdf-worker.js dist/pkg/editor/ibis_office_app_bg.wasm dist/pkg/seal/seal_crypto_bg.wasm dist/pkg/pdf/seal_pdf_bg.wasm; do
+for f in dist/index.html dist/live.html dist/main.js dist/sw.js dist/pdf-worker.js dist/localkeep.html dist/localkeep-courier.js dist/pkg/editor/ibis_office_app_bg.wasm dist/pkg/seal/seal_crypto_bg.wasm dist/pkg/pdf/seal_pdf_bg.wasm; do
   [[ -f "$f" ]] || die "missing $f"
 done
 

@@ -6,6 +6,7 @@ import type { FlushResult } from './autosave';
 import { diskLinksSupported, IdbHandleStore } from './diskfile';
 import { forgetSettings, IDLE_SETTING } from './localsettings';
 import { prfSupported, unlockWithPasskey } from './passkey';
+import { sync } from './sync-switch';
 import { createLibrary, MIN_PASSPHRASE, sharedOriginRisk } from './protection';
 import { alert, button, closeAfter, confirm, copyText, errorMessage, form, h, modal } from './ui';
 import { RECOVERY_KEY_PREFIX, recoveryKeyFile, type Vault } from './vault';
@@ -451,7 +452,7 @@ async function startOverDialog(vault: Vault, root: HTMLElement): Promise<boolean
     title: 'Delete everything and start over',
     text: 'Without the passphrase or the recovery key, nothing in this library can be recovered. ' +
       'Every document, its version history, the passkey and the settings in this browser are erased for good. ' +
-      'Documents linked to files on disk keep those files. Type DELETE to confirm.',
+      `Documents linked to files on disk keep those files. ${storageStays()}Type DELETE to confirm.`,
     fields: [{ name: 'confirm', label: 'Confirmation' }],
     submit: 'Delete everything',
     danger: true,
@@ -464,19 +465,28 @@ async function startOverDialog(vault: Vault, root: HTMLElement): Promise<boolean
   return true;
 }
 
-/** Erases the library, then what the browser keeps beside it: the links to files on disk (their names) and the settings. */
+/** Erases what the sync keeps here, the library, then what the browser keeps beside it: the links to files on disk (their names) and the settings. */
 async function wipe(vault: Vault): Promise<void> {
+  // First, and nothing is erased when it fails: an empty library that still syncs would be taken for deletions.
+  await sync.forget();
   await vault.wipe();
   forgetSettings();
   if (!diskLinksSupported()) return;
   await new IdbHandleStore().clear().catch((error: unknown) => console.warn('could not forget the linked files:', error));
 }
 
+/** Said before the library is erased from this browser, while it is also kept elsewhere. */
+function storageStays(): string {
+  return sync.isSetUp()
+    ? 'What is on your own storage stays there, and on your other devices; this browser forgets how to open it, so keep the setup code. '
+    : '';
+}
+
 export async function wipeDialog(vault: Vault): Promise<void> {
   const values = await form({
     title: 'Delete all documents',
     text: 'This permanently deletes every document, its history, the library key and the settings from this browser. ' +
-      'Documents linked to files on disk keep those files. Type DELETE to confirm.',
+      `Documents linked to files on disk keep those files. ${storageStays()}Type DELETE to confirm.`,
     fields: [{ name: 'confirm', label: 'Confirmation' }],
     submit: 'Delete everything',
     danger: true,

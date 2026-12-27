@@ -13,6 +13,7 @@ import {
 } from './importer';
 import { newSessionSecrets } from './live/protocol';
 import { canPdf, isAbort } from './pdf';
+import { sync } from './sync-switch';
 import { MAX_LINK_LENGTH, openShare, randomKey, shareFile, shareFragment, type SharedLink } from './share';
 import {
   alert, button, confirm, copyText, errorMessage, form, formatDate, formatSize, h, modal, pickLocalFile,
@@ -499,7 +500,8 @@ export class DocActions {
   /** Deletes `entry` after asking; true when deleted. */
   async deleteDoc(entry: DocEntry): Promise<boolean> {
     const linked = this.links?.isLinked(entry.id) ? ' Its file on disk stays, with the last saved version.' : '';
-    if (!(await confirm(`Delete "${entry.name}"?`, `The document and its history are removed from the library for good.${linked}`, 'Delete', true))) return false;
+    const synced = sync.isSetUp() ? ' It goes from your other devices too, at their next sync.' : '';
+    if (!(await confirm(`Delete "${entry.name}"?`, `The document and its history are removed from the library for good.${synced}${linked}`, 'Delete', true))) return false;
     await this.remove(entry.id);
     return true;
   }
@@ -509,6 +511,27 @@ export class DocActions {
     await this.vault.remove(id);
     if (!this.links?.isLinked(id)) return;
     await this.links.unlink(id).catch((error: unknown) => console.warn('could not forget the linked file:', error));
+  }
+
+  /** After documents were changed on another device: their linked files get what the library holds now. */
+  async followLinks(ids: Iterable<string>): Promise<void> {
+    const failed: string[] = [];
+    for (const id of ids) {
+      if (!this.links?.isLinked(id)) continue;
+      const entry = this.vault.entry(id);
+      try {
+        // Deleted there: its file stays, as when it is deleted here.
+        if (entry) await this.links.write(id, await this.vault.read(id));
+        else await this.links.unlink(id);
+      } catch (error) {
+        console.error('linked file:', error);
+        if (entry) failed.push(`"${entry.name}"`);
+      }
+    }
+    if (failed.length > 0) {
+      await alert('Linked files not updated', `Changed on another device, but not in the file on disk: ${failed.join(', ')}. ` +
+        'Open and save the document to rewrite its file.');
+    }
   }
 
   /** Deletes a locked `entry` whose passphrase is lost, after a no-recovery warning; true when deleted. */

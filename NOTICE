@@ -32,3 +32,7 @@ to third-party-licenses.md.
 Encryption (crates/seal-crypto) uses pqbox (https://github.com/maxgfr/pqbox),
 licensed under MIT, and the RustCrypto crates it builds on (ML-KEM, P-384,
 XChaCha20-Poly1305, HKDF, SHA-2, Argon2), licensed under MIT OR Apache-2.0.
+
+A storage of the user's own is reached with localkeep
+(https://github.com/maxgfr/localkeep) and pqbox's JavaScript package, both
+licensed under MIT.

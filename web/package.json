@@ -11,7 +11,8 @@
     "test:e2e": "bun test/e2e/smoke.ts",
     "test:e2e:word": "bun test/e2e/word.ts",
     "test:e2e:live": "bun test/e2e/live.ts",
-    "test:e2e:sw": "bun test/e2e/sw.ts"
+    "test:e2e:sw": "bun test/e2e/sw.ts",
+    "test:e2e:sync": "bun test/e2e/sync.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",
@@ -19,6 +20,7 @@
     "typescript": "^7.1.2"
   },
   "dependencies": {
+    "localkeep": "^1.1.0",
     "trystero": "0.27.0"
   }
 }
