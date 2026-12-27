@@ -66,6 +66,8 @@ export interface DocMeta {
   /** Dates of a document that comes from a backup; now by default. */
   created?: number;
   modified?: number;
+  /** Of a new document that comes from a backup: the one it had, when no other has it here. */
+  id?: string;
 }
 
 export const MAX_VERSIONS = 10;
@@ -134,7 +136,7 @@ export class LibraryReplacedError extends Error {
 /** A stored document whose bytes are gone or altered; the others are fine. */
 export class DamagedDocError extends Error {}
 
-/** The document is no longer the one that the user agreed to delete. */
+/** The document is no longer the one that the user agreed to delete, or to replace. */
 export class ChangedDocError extends Error {}
 
 /** A locked document whose key is not in memory; `openDoc` first. */
@@ -150,6 +152,8 @@ export class Vault {
   /** Keys of the locked documents opened since the last lock, by document id. */
   private docKeys = new Map<string, SealIdentity>();
   private entries: DocEntry[] = [];
+  /** The locked documents a sync deleted, without contents: one still on screen is only saved again with its lock. */
+  private readonly lockedGone = new Map<string, DocEntry>();
   /** Whether the index just loaded was an older format, to rewrite as the current one. */
   private migrated = false;
   private queue: Promise<unknown> = Promise.resolve();
@@ -746,6 +750,8 @@ export class Vault {
         }
       }
       this.entries = entry ? [...others, entry] : others;
+      if (entry) this.lockedGone.delete(id);
+      else if (existing?.lock) this.lockedGone.set(id, { ...existing, blob: '', versions: [] });
       let allowed = false;
       try {
         await this.saveIndex(() => {
@@ -758,7 +764,8 @@ export class Vault {
         if (!allowed && entry && entry.blob !== existing?.blob) await this.dropBlob(entry.blob);
         throw error;
       }
-      if (existing?.lock?.wrapped !== entry?.lock?.wrapped || !entry) this.forgetDocKey(id);
+      // Of one that is gone, it stays until Home: see `lockedGone`.
+      if (entry && existing?.lock?.wrapped !== entry.lock?.wrapped) this.forgetDocKey(id);
       const kept = new Set(entry ? [entry.blob, ...entry.versions.map((v) => v.blob)] : []);
       for (const ref of existing ? [existing, ...existing.versions] : []) if (!kept.has(ref.blob)) await this.dropBlob(ref.blob);
       return entry && doc ? asWhole(entry, doc.bytes) : null;
@@ -773,7 +780,7 @@ export class Vault {
       const folder = meta.folder === undefined ? undefined : checkFolder(meta.folder) || undefined;
       const now = Date.now();
       const entry: DocEntry = {
-        id: newId(),
+        id: meta.id ?? newId(),
         name: checkName(name),
         size,
         created: meta.created ?? now,
@@ -874,14 +881,24 @@ export class Vault {
   /**
    * Stores `bytes` as a new document, or replaces document `id` (keeping the
    * replaced bytes as a version). `meta` fields override the stored ones. A
-   * null `name` is the one that document `id` has by then.
+   * null `name` is the one that document `id` has by then. With `asked`, only
+   * while that document still is the one the user agreed to replace.
    */
-  write(name: string | null, bytes: Uint8Array, id?: string, meta: DocMeta = {}): Promise<DocEntry> {
+  write(name: string | null, bytes: Uint8Array, id?: string, meta: DocMeta = {}, asked?: DocEntry): Promise<DocEntry> {
     return this.serial(async () => {
       const library = this.requireIdentity();
-      const existing = id === undefined ? undefined : this.findEntry(id);
-      return this.writeNow(existing ? this.keyFor(existing) : library, name ?? existing?.name ?? '', bytes, existing, meta);
+      const stored = this.entries.find((e) => e.id === id);
+      if (asked) checkAsked(stored, asked);
+      const existing = id === undefined ? undefined : stored ?? this.lockedGone.get(id) ?? this.findEntry(id);
+      const entry = await this.writeNow(existing ? this.keyFor(existing) : library, name ?? existing?.name ?? '', bytes, existing, meta);
+      this.lockedGone.delete(entry.id);
+      return entry;
     });
+  }
+
+  /** Whether `id` was locked when a sync deleted it: `write` brings it back under this id, with its lock. */
+  isLockedGone(id: string): boolean {
+    return this.lockedGone.has(id);
   }
 
   rename(id: string, name: string): Promise<DocEntry> {
@@ -907,12 +924,12 @@ export class Vault {
     return [...names].sort((a, b) => a.localeCompare(b));
   }
 
-  /** Deletes document `id`; only while it still has the contents and the name of `asked`, when given. */
+  /** Deletes document `id`; only while it still is as `asked`, when given. */
   remove(id: string, asked?: DocEntry): Promise<void> {
     return this.serial(async () => {
       this.requireIdentity();
       const entry = this.findEntry(id);
-      if (asked && (asked.blob !== entry.blob || asked.name !== entry.name)) throw new ChangedDocError(`"${entry.name}" changed`);
+      if (asked) checkAsked(entry, asked);
       const previous = this.entries;
       this.entries = previous.filter((e) => e.id !== id);
       try {
@@ -1004,11 +1021,11 @@ export class Vault {
     const officePassword = meta.officePassword ?? existing?.officePassword;
     const ct = identity.encrypt(bytes);
     const now = Date.now();
-    const kept = existing
+    const kept = existing?.blob
       ? [asVersion(existing), ...existing.versions]
       : [];
     const entry: DocEntry = {
-      id: existing?.id ?? newId(),
+      id: existing?.id ?? meta.id ?? newId(),
       name: cleanName,
       size: bytes.length,
       created: existing?.created ?? meta.created ?? now,
@@ -1218,6 +1235,15 @@ export function sameWhole(a: BackupDoc | null, b: BackupDoc | null): boolean {
   if (!a || !b) return a === b;
   return a.name === b.name && a.folder === b.folder && a.officePassword === b.officePassword && a.created === b.created &&
     a.modified === b.modified && sameLock(a.lock, b.lock) && sameBytes(a.bytes, b.bytes);
+}
+
+/** Whether `a` and `b` are the same document with the same contents, name and folder. */
+export function sameEntry(a: DocEntry, b: DocEntry): boolean {
+  return a.id === b.id && a.blob === b.blob && a.name === b.name && a.folder === b.folder;
+}
+
+function checkAsked(stored: DocEntry | undefined, asked: DocEntry): void {
+  if (!stored || !sameEntry(stored, asked)) throw new ChangedDocError(`"${asked.name}" changed`);
 }
 
 function errorText(error: unknown): string {

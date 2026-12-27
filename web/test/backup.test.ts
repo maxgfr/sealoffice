@@ -120,6 +120,26 @@ describe('backup', () => {
     expect(restored?.officePassword).toBe('the office one');
   }, 30_000);
 
+  test('a restored library has the same documents, not others alike: two devices then sync them as one', async () => {
+    const source = await vaultWith();
+    const locked = source.list().find((e) => e.name === 'Été.xlsx');
+    await source.lockDoc(locked?.id ?? '', 'doc pass');
+    const backup = await createBackup(source, 'pw', crypto);
+    const target = new Vault(new MemoryStore(), crypto);
+    await restoreIntoNewVault(target, backup.bytes, 'pw', 'another', crypto);
+    const ids = (vault: Vault): string[] => vault.list().map((e) => `${e.id} ${e.name}`).sort();
+    expect(ids(target)).toEqual(ids(source));
+    // Beside others, they are documents of their own, and an id is never given twice
+    const docs = openBackup(backup.bytes, 'pw', crypto);
+    await restoreBackup(target, docs);
+    expect(new Set(target.list().map((e) => e.id)).size).toBe(4);
+    const twice = new Vault(new MemoryStore(), crypto);
+    await twice.createUnprotected();
+    await restoreBackup(twice, [...docs, ...docs, { ...docs[0]!, id: '../index' }], true);
+    expect(twice.list()).toHaveLength(5);
+    expect(twice.list().every((e) => /^[0-9a-f-]{36}$/.test(e.id))).toBe(true);
+  }, 60_000);
+
   test('a restore that fails halfway adds nothing, so that a second try adds each document once', async () => {
     const backup = openBackup((await createBackup(await vaultWith(), 'pw', crypto)).bytes, 'pw', crypto);
     class FullStore extends MemoryStore {

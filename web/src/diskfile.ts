@@ -77,10 +77,19 @@ export class DiskLinks {
 
   /** Rewrites the linked file of `id` with `bytes`; does nothing when `id` is not linked. */
   async write(id: string, bytes: Uint8Array): Promise<void> {
+    await this.writeFile(id, () => this.seal.encrypt_to(this.vault.recipientFor(id), bytes));
+  }
+
+  /** `write` for a locked document whose key is not in memory: `ct` is what the library stores of it. */
+  async writeSealed(id: string, ct: Uint8Array): Promise<void> {
+    await this.writeFile(id, () => ct);
+  }
+
+  private async writeFile(id: string, seal: () => Uint8Array): Promise<void> {
     const handle = await this.handles.get(id);
     if (!handle) return;
     await ensureWritable(handle);
-    const ct = this.seal.encrypt_to(this.vault.recipientFor(id), bytes);
+    const ct = seal();
     const writable = await handle.createWritable();
     await writable.write(new Uint8Array(ct));
     await writable.close();

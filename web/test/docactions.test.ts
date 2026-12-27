@@ -111,11 +111,53 @@ test('a document changed by a sync while its deletion is asked for is asked for 
   const dialog = await dialogWith('removed from the library for good');
   await vault.write('a.docx', new Uint8Array([2]), doc.id);
   dialog.button('Delete').click();
-  const again = await dialogWith('changed since');
+  const again = await dialogWith('changed since you');
   expect(await vault.read(doc.id)).toEqual(new Uint8Array([2]));
   again.button('Delete').click();
   expect(await done).toBe(true);
   expect(vault.list()).toEqual([]);
+});
+
+test('a document changed or moved since its menu was opened is not deleted as it was', async () => {
+  const { vault, actions } = await library();
+  const doc = await vault.write('a.docx', new Uint8Array([1]));
+  await vault.write('a.docx', new Uint8Array([2]), doc.id);
+  const done = actions.deleteDoc(doc);
+  const dialog = await dialogWith('changed since');
+  await vault.setFolder(doc.id, 'Work');
+  dialog.button('Delete').click();
+  await settle();
+  await settle();
+  expect(vault.list()).toHaveLength(1);
+  (await dialogWith('changed since')).button('Delete').click();
+  expect(await done).toBe(true);
+  expect(vault.list()).toEqual([]);
+});
+
+test('the linked file of a document locked on another device follows it, for its new passphrase', async () => {
+  const { vault, actions } = await library();
+  const { id } = await vault.write('a.docx', new Uint8Array([1]));
+  const handles = new Map<string, DiskHandle>();
+  const links = new DiskLinks({
+    get: async (key) => handles.get(key),
+    put: async (key, handle) => void handles.set(key, handle),
+    delete: async (key) => void handles.delete(key),
+    keys: async () => [...handles.keys()],
+  }, vault, crypto);
+  actions.attachDiskLinks(links);
+  let onDisk = new Uint8Array();
+  await links.link(id, {
+    name: 'a.docx.pqb',
+    getFile: async () => new Blob(),
+    createWritable: async () => ({ write: async (data) => void (onDisk = data), close: async () => undefined }),
+  }, new Uint8Array([1]));
+  await vault.write('a.docx', new Uint8Array([2]), id);
+  await vault.lockDoc(id, 'its own phrase');
+  vault.forgetDocKeys();
+  await actions.followLinks([id]);
+  expect(onDisk).toEqual((await vault.whole(id))!.bytes as Uint8Array<ArrayBuffer>);
+  await vault.openDoc(id, 'its own phrase');
+  expect(vault.decryptFor(id, onDisk)).toEqual(new Uint8Array([2]));
 });
 
 test('the deletion of a damaged document says that the storage gives it back', async () => {

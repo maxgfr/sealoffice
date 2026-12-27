@@ -399,10 +399,10 @@ async function boot(root: HTMLElement): Promise<void> {
       const onScreen = !document.body.classList.contains('at-home');
       const entry = vault.entry(id);
       if (!entry) {
-        // The next save makes a new document of it (savetracker.ts): nothing typed is lost.
+        // The next save makes a new document of it, or brings a locked one back (savetracker.ts): nothing typed is lost.
         if (onScreen) {
           void alert('Deleted on another device', `"${name}" is no longer in the library. What is on screen is still here: ` +
-            'change it, and it is saved as a new document.');
+            `change it, and it is saved ${vault.isLockedGone(id) ? 'again, with its lock' : 'as a new document'}.`);
         }
         return;
       }

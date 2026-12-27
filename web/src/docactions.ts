@@ -18,7 +18,7 @@ import { MAX_LINK_LENGTH, openShare, randomKey, shareFile, shareFragment, type S
 import {
   alert, button, confirm, copyText, errorMessage, form, formatDate, formatSize, h, modal, pickLocalFile,
 } from './ui';
-import { ChangedDocError, type DocEntry, type Vault } from './vault';
+import { ChangedDocError, type DocEntry, sameEntry, type Vault } from './vault';
 import type { OpenDoc } from './vaultview';
 
 /** The running editor, once a document is open in it. */
@@ -413,7 +413,10 @@ export class DocActions {
       fields: [{ name: 'secret', label: 'Backup passphrase', type: 'password', autocomplete: 'off' }],
       submit: 'Restore',
       validate: async (v) => {
-        count = (await restoreBackup(this.vault, openBackup(bytes, v.secret ?? '', this.seal))).length;
+        const docs = openBackup(bytes, v.secret ?? '', this.seal);
+        // Into a library that syncs, one that was just deleted elsewhere would go again.
+        const alone = this.vault.list().length === 0 && !sync.isSetUp();
+        count = (await restoreBackup(this.vault, docs, alone)).length;
         return null;
       },
     });
@@ -510,8 +513,11 @@ export class DocActions {
 
   /** Deletes `entry` once `ask` agrees, and asks again when a sync changed it meanwhile; true when deleted. */
   private async removeAfter(entry: DocEntry, ask: (entry: DocEntry, changed: string) => Promise<boolean>): Promise<boolean> {
-    for (let changed = ''; ; changed = 'It was changed since you were asked. ') {
-      const asked = this.vault.entry(entry.id) ?? entry;
+    // From the one the user chose, which can be older than what the library has.
+    for (let asked = entry; ;) {
+      const now = this.vault.entry(entry.id) ?? asked;
+      const changed = sameEntry(now, asked) ? '' : 'It was changed since you chose to delete it. ';
+      asked = now;
       if (!(await ask(asked, changed))) return false;
       try {
         await this.remove(asked);
@@ -537,9 +543,12 @@ export class DocActions {
       if (!this.links?.isLinked(id)) continue;
       const entry = this.vault.entry(id);
       try {
+        const doc = await this.vault.whole(id);
         // Deleted there: its file stays, as when it is deleted here.
-        if (entry) await this.links.write(id, await this.vault.read(id));
-        else await this.links.unlink(id);
+        if (!doc) await this.links.unlink(id);
+        // Its key may have changed there: what the library stores is encrypted to the new one.
+        else if (doc.lock) await this.links.writeSealed(id, doc.bytes);
+        else await this.links.write(id, doc.bytes);
       } catch (error) {
         console.error('linked file:', error);
         if (entry) failed.push(`"${entry.name}"`);

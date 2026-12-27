@@ -7,7 +7,7 @@
 import type { SealCrypto } from './crypto';
 import type { NamedBytes } from './importer';
 import { readTar, writeTar, type TarFile } from './tar';
-import { DamagedDocError, type DocEntry, type DocMeta } from './vault';
+import { DamagedDocError, type DocEntry, type DocMeta, isDocId } from './vault';
 
 const ROOT = 'sealoffice-backup';
 const MANIFEST = `${ROOT}/manifest.json`;
@@ -26,6 +26,12 @@ export interface BackupDoc {
   lock?: { wrapped: string; size: number };
 }
 
+/** As a backup file holds it. */
+export interface ArchivedDoc extends BackupDoc {
+  /** The one it had in its library; absent in a backup made before it was written. */
+  id?: string;
+}
+
 /** The vault operations a backup needs. */
 export interface BackupVault {
   list(): DocEntry[];
@@ -38,6 +44,7 @@ export interface BackupVault {
 
 interface ManifestDoc {
   file: string;
+  id: string;
   name: string;
   folder?: string;
   officePassword?: string;
@@ -80,7 +87,7 @@ export async function createBackup(
     const { bytes, ...about } = doc;
     const file = `${ROOT}/files/${n + 1}-${doc.name}`;
     files.push({ name: file, bytes, modified: doc.modified });
-    docs.push({ file, ...about });
+    docs.push({ file, id: entry.id, ...about });
   }
   const manifest = { version: MANIFEST_VERSION, created: date.getTime(), docs };
   const tar = writeTar([{ name: MANIFEST, bytes: new TextEncoder().encode(JSON.stringify(manifest, null, 2)), modified: date.getTime() }, ...files]);
@@ -88,7 +95,7 @@ export async function createBackup(
 }
 
 /** Decrypts and checks a backup; throws on a wrong passphrase or a damaged file. */
-export function openBackup(bytes: Uint8Array, passphrase: string, seal: SealCrypto): BackupDoc[] {
+export function openBackup(bytes: Uint8Array, passphrase: string, seal: SealCrypto): ArchivedDoc[] {
   if (!seal.is_passphrase_file(bytes)) throw new Error('this is not a sealoffice backup (.tar.pqb)');
   const files = new Map(readTar(seal.decrypt_passphrase(bytes, passphrase)).map((f) => [f.name, f.bytes]));
   const manifest = files.get(MANIFEST);
@@ -98,7 +105,7 @@ export function openBackup(bytes: Uint8Array, passphrase: string, seal: SealCryp
   const m = data as Record<string, unknown>;
   if (typeof m.version !== 'number' || m.version > MANIFEST_VERSION) throw new Error('this backup was made by a newer sealoffice');
   if (!Array.isArray(m.docs)) throw new Error('the backup manifest is damaged');
-  return m.docs.map((raw: unknown): BackupDoc => {
+  return m.docs.map((raw: unknown): ArchivedDoc => {
     if (typeof raw !== 'object' || raw === null) throw new Error('the backup manifest is damaged');
     const d = raw as Record<string, unknown>;
     if (typeof d.file !== 'string' || typeof d.name !== 'string' || typeof d.created !== 'number' || typeof d.modified !== 'number') {
@@ -109,6 +116,7 @@ export function openBackup(bytes: Uint8Array, passphrase: string, seal: SealCryp
     const fileBytes = files.get(d.file);
     if (!fileBytes) throw new Error(`the backup is missing "${d.name}"`);
     return {
+      ...(typeof d.id === 'string' ? { id: d.id } : {}),
       name: d.name,
       ...(typeof d.folder === 'string' ? { folder: d.folder } : {}),
       ...(typeof d.officePassword === 'string' ? { officePassword: d.officePassword } : {}),
@@ -147,7 +155,7 @@ export async function restoreIntoNewVault(
   const docs = openBackup(backup, backupPassphrase, seal);
   await vault.create(passphrase);
   try {
-    return await restoreBackup(vault, docs);
+    return await restoreBackup(vault, docs, true);
   } catch (error) {
     await vault.wipe();
     throw error;
@@ -157,13 +165,18 @@ export async function restoreIntoNewVault(
 /**
  * Adds every backed-up document to `vault`, with its dates, renaming those
  * whose name is taken. A failure on the way (storage full) takes back the ones
- * already added: the next try would add them a second time.
+ * already added: the next try would add them a second time. `sameIds`, for an
+ * empty library: they stay the same documents, for a sync with the library they
+ * come from, instead of others alike.
  */
-export async function restoreBackup(vault: BackupVault, docs: BackupDoc[]): Promise<DocEntry[]> {
+export async function restoreBackup(vault: BackupVault, docs: ArchivedDoc[], sameIds = false): Promise<DocEntry[]> {
   const restored: DocEntry[] = [];
   try {
     for (const doc of docs) {
+      const { id } = doc;
+      const free = sameIds && id !== undefined && isDocId(id) && !vault.list().some((e) => e.id === id);
       const meta: DocMeta = {
+        ...(free ? { id } : {}),
         ...(doc.folder === undefined ? {} : { folder: doc.folder }),
         ...(doc.officePassword === undefined ? {} : { officePassword: doc.officePassword }),
         ...(isDate(doc.created) ? { created: doc.created } : {}),

@@ -252,6 +252,41 @@ describe('nothing is lost', () => {
     expect(text(await vault.read(id))).toBe('two');
   });
 
+  test('a locked document deleted elsewhere comes back with its lock when it is still being typed in, or not at all', async () => {
+    const { vault } = await device();
+    const { id } = await vault.write('Diary.docx', bytes('one'), undefined, { folder: 'Work' });
+    const key = `docs/${id}`;
+    await vault.lockDoc(id, 'its own phrase');
+    const tracker = new SaveTracker(vault, { askName: async (name) => name, confirmReplace: async () => false });
+    const name = tracker.opened({ id, name: 'Diary.docx' });
+    for (const saveAs of [false, true]) {
+      expect((await give(vault, key, null, await read(vault))).done).toBe(true);
+      expect(vault.list()).toEqual([]);
+      expect(await tracker.save(name, bytes('two'), saveAs)).toBe('Diary.docx');
+      expect(vault.entry(id)).toMatchObject({ name: 'Diary.docx', folder: 'Work', lock: {}, versions: [] });
+      expect(text((await read(vault)).get(key)?.bytes)).not.toContain('two');
+      expect(text(await vault.read(id))).toBe('two');
+    }
+    // Deleted while the save waits for its turn
+    const docs = await read(vault);
+    const deleting = give(vault, key, null, docs);
+    await tracker.save(name, bytes('three'), false);
+    await deleting;
+    expect(vault.list().map((d) => d.lock !== undefined)).toEqual([true]);
+
+    // Its key was forgotten, on Home: refused rather than stored in the clear
+    await give(vault, key, null, await read(vault));
+    vault.forgetDocKeys();
+    await expect(tracker.save(name, bytes('four'), false)).rejects.toThrow('locked');
+    expect(vault.list()).toEqual([]);
+    // One that never had a lock still becomes a new document
+    const plain = await vault.write('Plan.docx', bytes('one'));
+    tracker.opened({ id: plain.id, name: 'Plan.docx' });
+    await give(vault, `docs/${plain.id}`, null, await read(vault));
+    await tracker.save('Plan.docx', bytes('two'), false);
+    expect(vault.list().map((d) => [d.name, d.lock, d.id === plain.id])).toEqual([['Plan.docx', undefined, false]]);
+  });
+
   test('a full disk leaves the library as it was', async () => {
     const { store, vault } = await device();
     const { id } = await vault.write('Plan.docx', bytes('one'));

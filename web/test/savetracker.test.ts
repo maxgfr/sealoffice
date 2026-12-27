@@ -110,6 +110,38 @@ describe('save tracker', () => {
     expect(text(await vault.read(stored.id))).toBe('v1');
   });
 
+  test('Save As asks again when the document it would replace was renamed, changed or deleted meanwhile', async () => {
+    let meanwhile: (() => Promise<unknown>) | null = null;
+    const asked: string[] = [];
+    const { vault, tracker } = await setup({
+      askName: async () => 'Plan.docx',
+      confirmReplace: async (name) => {
+        asked.push(name);
+        await meanwhile?.();
+        meanwhile = null;
+        return true;
+      },
+    });
+    const plan = await vault.write('Plan.docx', bytes('plan'));
+    const draft = await vault.write('Draft.docx', bytes('draft'));
+    const saveAs = (): Promise<string | null> => {
+      tracker.opened({ id: draft.id, name: draft.name });
+      return tracker.save('Draft.docx', bytes('draft'), true);
+    };
+    meanwhile = () => vault.write('Plan.docx', bytes('newer'), plan.id);
+    expect(await saveAs()).toBe('Plan.docx');
+    expect(asked).toEqual(['Plan.docx', 'Plan.docx']);
+    // No longer there under that name: nothing is left to replace
+    await vault.write('Plan.docx', bytes('plan'), plan.id);
+    meanwhile = () => vault.rename(plan.id, 'Archive.docx');
+    expect(await saveAs()).toBe('Plan.docx');
+    expect(vault.entry(plan.id)?.name).toBe('Archive.docx');
+    expect(text(await vault.read(plan.id))).toBe('plan');
+    meanwhile = () => vault.remove(tracker.currentId ?? '');
+    tracker.opened({ id: vault.list().find((e) => e.name === 'Plan.docx')!.id, name: 'Plan.docx' });
+    expect(await saveAs()).toBe('Plan.docx');
+  });
+
   test('Save As under a name that two documents have replaces the one on screen, or none', async () => {
     const { vault, tracker } = await setup({ confirmReplace: async () => true });
     // As a sync leaves them, made apart on two devices.

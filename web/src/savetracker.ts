@@ -3,15 +3,16 @@
 // new file the same way ("Document1.docx", and templates too), so a file name
 // alone never identifies a stored document: only the one document this page
 // handed to the editor, or created from its last save, is ever replaced.
-import type { DocEntry } from './vault';
+import { ChangedDocError, type DocEntry, type DocMeta } from './vault';
 
 /** The vault operations a save needs. */
 export interface SaveVault {
   entry(id: string): DocEntry | undefined;
   list(): DocEntry[];
   uniqueName(name: string): string;
-  /** A null `name`: the one document `id` has when it is written. */
-  write(name: string | null, bytes: Uint8Array, id?: string): Promise<DocEntry>;
+  /** A null `name`: the one document `id` has when it is written. `asked`: rejects when `id` is no longer that one. */
+  write(name: string | null, bytes: Uint8Array, id?: string, meta?: DocMeta, asked?: DocEntry): Promise<DocEntry>;
+  isLockedGone(id: string): boolean;
 }
 
 export interface SavePrompts {
@@ -79,26 +80,47 @@ export class SaveTracker {
     // Under its name in the library: renamed there meanwhile, or by a sync, it keeps the new one.
     const entry = own
       ? await this.vault.write(null, bytes, own.id)
-      : await this.vault.write(this.freshName(name), bytes);
+      : await this.vault.write(this.freshName(name), bytes, this.gone(name));
     return this.opened(entry);
   }
 
   private async saveAs(name: string, bytes: Uint8Array): Promise<string | null> {
     const target = await this.prompts.askName(this.storedName(name));
     if (target === null) return null;
-    const named = this.vault.list().filter((e) => e.name.toLowerCase() === target.toLowerCase());
-    // A sync can bring a second document of the same name: the question names one, so only the one on screen is meant.
-    const existing = named.find((e) => e.id === this.own(name)?.id) ?? (named.length === 1 ? named[0] : undefined);
-    if (existing && !(await this.prompts.confirmReplace(existing.name))) return null;
-    const entry = await this.vault.write(existing ? target : this.vault.uniqueName(target), bytes, existing?.id);
-    return this.opened(entry);
+    for (;;) {
+      const named = this.vault.list().filter((e) => e.name.toLowerCase() === target.toLowerCase());
+      // A sync can bring a second document of the same name: the question names one, so only the one on screen is meant.
+      const own = named.find((e) => e.id === this.own(name)?.id);
+      const existing = own ?? (named.length === 1 ? named[0] : undefined);
+      if (existing && !(await this.prompts.confirmReplace(existing.name))) return null;
+      try {
+        const entry = existing
+          ? await this.vault.write(target, bytes, existing.id, {}, own ? undefined : existing)
+          : await this.vault.write(this.vault.uniqueName(target), bytes, this.gone(name));
+        return this.opened(entry);
+      } catch (error) {
+        // Changed by a sync since the question: what would be replaced is not what was agreed to.
+        if (!(error instanceof ChangedDocError)) throw error;
+      }
+    }
+  }
+
+  /** The id of the current document when `name` is that document. */
+  private ownId(name: string): string | undefined {
+    const doc = this.doc;
+    return doc && doc.name === name && !isUntitled(name) ? (doc.id ?? undefined) : undefined;
   }
 
   /** The current document when `name` is that document, still stored. */
   private own(name: string): DocEntry | undefined {
-    const doc = this.doc;
-    if (!doc || doc.id === null || doc.name !== name || isUntitled(name)) return undefined;
-    return this.vault.entry(doc.id);
+    const id = this.ownId(name);
+    return id === undefined ? undefined : this.vault.entry(id);
+  }
+
+  /** The id of the current document when it was locked, and deleted by a sync: it comes back with its lock, never without. */
+  private gone(name: string): string | undefined {
+    const id = this.ownId(name);
+    return id !== undefined && this.vault.isLockedGone(id) ? id : undefined;
   }
 
   /** A free vault name; never an untitled name, so the next new file cannot match it. */
