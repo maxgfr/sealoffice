@@ -183,8 +183,9 @@ async function unprotectDialog(vault: Vault): Promise<boolean> {
     submit: 'Remove protection',
     danger: true,
     validate: async (v) => {
-      // Its settings must not be kept beside a key in the clear. Not before the passphrase is known to be right.
-      if (sync.isSetUp()) await vault.recoveryKey(v.passphrase ?? '');
+      // Its settings must not be kept beside a key in the clear. Not before the passphrase is known to be right: the
+      // safety copies go too, and stay when the storage was disconnected.
+      await vault.recoveryKey(v.passphrase ?? '');
       await sync.forget();
       await vault.unprotect(v.passphrase ?? '');
       return null;
@@ -219,7 +220,7 @@ class StorageSection {
       h('p', { class: 'muted small' },
         'Keep the documents on a storage of yours too, and find them on your other devices: GitHub, GitLab, Codeberg, S3, WebDAV, ' +
         'or a folder of yours, synced by Google Drive or iCloud for example. They are encrypted first. The setup code brings them to ' +
-        'a new device: keep it as you would a password. Each device keeps its own passphrase and version history, and a locked ' +
+        'a new device, with the folder itself when it is one: keep it as you would a password. Each device keeps its own passphrase and version history, and a locked ' +
         'document stays locked. One that is too large for the storage stays on this device, and is listed here.'),
     );
     if (!this.vault.isProtected) {

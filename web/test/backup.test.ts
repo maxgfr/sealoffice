@@ -74,11 +74,12 @@ describe('backup', () => {
     await locked.createUnprotected();
     const source = await locked.write('b.docx', bytes('b'));
     await locked.lockDoc(source.id, 'doc pass');
-    const { wrapped, ciphertext } = await locked.exportLocked(source.id);
+    const whole = await locked.whole(source.id);
+    if (!whole) throw new Error('not there');
     const before = Date.now();
     await restoreBackup(vault, [
       plain,
-      { name: 'b.docx', bytes: ciphertext, created: 1_500_000_000_000, modified: 1_650_000_000_000, lock: { wrapped, size: 1 } },
+      { ...whole, created: 1_500_000_000_000, modified: 1_650_000_000_000 },
       { name: 'c.docx', bytes: bytes('c'), created: -5, modified: 1e300 },
     ]);
     const dates = (name: string): (number | undefined)[] => {
@@ -89,6 +90,21 @@ describe('backup', () => {
     expect(dates('b.docx')).toEqual([1_500_000_000_000, 1_650_000_000_000]);
     for (const date of dates('c.docx')) expect(date).toBeGreaterThanOrEqual(before);
   }, 60_000);
+
+  test('a document replaced while the backup is made is in it as one version, not two halves', async () => {
+    const vault = new Vault(new MemoryStore(), crypto);
+    await vault.createUnprotected();
+    const { id } = await vault.write('Old.docx', bytes('old'), undefined, { created: 1000, modified: 1000 });
+    const gone = await vault.write('Gone.docx', bytes('gone'), undefined, { modified: 500 });
+    await vault.write('First.docx', bytes('first'));
+    const old = await vault.whole(id);
+    // The backup waits for its first document: these two take their turn right after it.
+    const backing = createBackup(vault, 'pw', crypto);
+    const replacing = vault.replaceWhole(id, { name: 'New.docx', created: 1000, modified: 2000, bytes: bytes('new') }, old, () => undefined);
+    await Promise.all([replacing, vault.remove(gone.id)]);
+    const docs = openBackup((await backing).bytes, 'pw', crypto).map((d) => [d.name, d.modified, text(d.bytes)]);
+    expect(docs.slice(1)).toEqual([['New.docx', 2000, 'new']]);
+  }, 30_000);
 
   test('the Office password of a locked document is not in a backup', async () => {
     const vault = new Vault(new MemoryStore(), crypto);

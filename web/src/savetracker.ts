@@ -10,7 +10,8 @@ export interface SaveVault {
   entry(id: string): DocEntry | undefined;
   list(): DocEntry[];
   uniqueName(name: string): string;
-  write(name: string, bytes: Uint8Array, id?: string): Promise<DocEntry>;
+  /** A null `name`: the one document `id` has when it is written. */
+  write(name: string | null, bytes: Uint8Array, id?: string): Promise<DocEntry>;
 }
 
 export interface SavePrompts {
@@ -75,9 +76,9 @@ export class SaveTracker {
   async save(name: string, bytes: Uint8Array, saveAs: boolean): Promise<string | null> {
     if (saveAs) return this.saveAs(name, bytes);
     const own = this.own(name);
-    // Under its name in the library: renamed on the home screen meanwhile, it keeps the new one.
+    // Under its name in the library: renamed there meanwhile, or by a sync, it keeps the new one.
     const entry = own
-      ? await this.vault.write(own.name, bytes, own.id)
+      ? await this.vault.write(null, bytes, own.id)
       : await this.vault.write(this.freshName(name), bytes);
     return this.opened(entry);
   }
@@ -85,9 +86,11 @@ export class SaveTracker {
   private async saveAs(name: string, bytes: Uint8Array): Promise<string | null> {
     const target = await this.prompts.askName(this.storedName(name));
     if (target === null) return null;
-    const existing = this.vault.list().find((e) => e.name.toLowerCase() === target.toLowerCase());
+    const named = this.vault.list().filter((e) => e.name.toLowerCase() === target.toLowerCase());
+    // A sync can bring a second document of the same name: the question names one, so only the one on screen is meant.
+    const existing = named.find((e) => e.id === this.own(name)?.id) ?? (named.length === 1 ? named[0] : undefined);
     if (existing && !(await this.prompts.confirmReplace(existing.name))) return null;
-    const entry = await this.vault.write(target, bytes, existing?.id);
+    const entry = await this.vault.write(existing ? target : this.vault.uniqueName(target), bytes, existing?.id);
     return this.opened(entry);
   }
 

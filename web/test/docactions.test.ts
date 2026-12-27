@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // What the home screen's and the app bar's actions leave the user with when
 // the browser refuses something.
-import { afterEach, beforeEach, expect, setDefaultTimeout, test } from 'bun:test';
+import { afterEach, beforeEach, expect, setDefaultTimeout, spyOn, test } from 'bun:test';
 import type { Autosaver } from '../src/autosave';
 import { type DiskHandle, DiskLinks } from '../src/diskfile';
 import { DocActions } from '../src/docactions';
 import { MemoryStore } from '../src/store';
+import { sync } from '../src/sync-switch';
 import { type DocEntry, Vault } from '../src/vault';
 import { FakePage, settle } from './dom';
 import { crypto } from './seal';
@@ -101,6 +102,37 @@ test('a deleted document leaves no link to its file on disk behind', async () =>
   expect(await done).toBe(true);
   expect(vault.list()).toEqual([]);
   expect(handles.size).toBe(0);
+});
+
+test('a document changed by a sync while its deletion is asked for is asked for again', async () => {
+  const { vault, actions } = await library();
+  const doc = await vault.write('a.docx', new Uint8Array([1]));
+  const done = actions.deleteDoc(doc);
+  const dialog = await dialogWith('removed from the library for good');
+  await vault.write('a.docx', new Uint8Array([2]), doc.id);
+  dialog.button('Delete').click();
+  const again = await dialogWith('changed since');
+  expect(await vault.read(doc.id)).toEqual(new Uint8Array([2]));
+  again.button('Delete').click();
+  expect(await done).toBe(true);
+  expect(vault.list()).toEqual([]);
+});
+
+test('the deletion of a damaged document says that the storage gives it back', async () => {
+  const { vault, actions } = await library();
+  const [broken, fine] = [await vault.write('a.docx', new Uint8Array([1])), await vault.write('b.docx', new Uint8Array([1]))];
+  const setUp = spyOn(sync, 'isSetUp').mockReturnValue(true);
+  const load = spyOn(sync, 'load').mockResolvedValue({ isLeftOut: (id: string) => id === broken.id } as Awaited<ReturnType<typeof sync.load>>);
+  try {
+    for (const [doc, says] of [[broken, 'comes back at the next sync'], [fine, 'It goes from your other devices too']] as const) {
+      const done = actions.deleteDoc(doc);
+      (await dialogWith(says)).button('Cancel').click();
+      expect(await done).toBe(false);
+    }
+  } finally {
+    setUp.mockRestore();
+    load.mockRestore();
+  }
 });
 
 /** A file on disk the browser no longer lets the page write, as after a reload; `refusing` can change. */

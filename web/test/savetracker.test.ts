@@ -109,4 +109,20 @@ describe('save tracker', () => {
     expect(vault.list()).toHaveLength(2);
     expect(text(await vault.read(stored.id))).toBe('v1');
   });
+
+  test('Save As under a name that two documents have replaces the one on screen, or none', async () => {
+    const { vault, tracker } = await setup({ confirmReplace: async () => true });
+    // As a sync leaves them, made apart on two devices.
+    const open = await vault.write('Plan.docx', bytes('open'), undefined, { modified: 1000 });
+    const other = await vault.write('Plan.docx', bytes('other'), undefined, { modified: 2000 });
+    tracker.opened({ id: open.id, name: open.name });
+    await tracker.save('Plan.docx', bytes('mine'), true);
+    expect([text(await vault.read(open.id)), text(await vault.read(other.id))]).toEqual(['mine', 'other']);
+    // From a third document: which one is meant cannot be told.
+    const third = await vault.write('Third.docx', bytes('third'));
+    const asked = new SaveTracker(vault, { askName: async () => 'plan.docx', confirmReplace: async () => true });
+    asked.opened({ id: third.id, name: third.name });
+    expect(await asked.save('Third.docx', bytes('copy'), true)).toBe('plan (2).docx');
+    expect([text(await vault.read(open.id)), text(await vault.read(other.id))]).toEqual(['mine', 'other']);
+  });
 });

@@ -24,6 +24,7 @@ const refused = new Set<string>();
 
 /** The names of the documents left out because they are damaged. */
 export const leftOut = (): string[] => [...damaged.values()];
+export const isLeftOut = (id: string): boolean => damaged.has(DOCS + id);
 
 function library(): { vault: Vault; page: SyncPage } {
   const held = heldLibrary();
@@ -86,7 +87,7 @@ const PARTS: { of(doc: BackupDoc): Partial<BackupDoc>; same(a: BackupDoc, b: Bac
 
 /**
  * A document changed on two devices since `base`: what each one changed. Undefined when both changed the same thing, or
- * when `base` is not known: the one last edited is then kept, and the other is set aside, for the panel to put back.
+ * when `base` is not known: one is then kept (`rank`), and the other is set aside, for the panel to put back.
  */
 export function mergeDocs(base: BackupDoc | undefined, mine: BackupDoc, theirs: BackupDoc): BackupDoc | undefined {
   if (!base) return undefined;
@@ -100,6 +101,15 @@ export function mergeDocs(base: BackupDoc | undefined, mine: BackupDoc, theirs: 
   if (merged.lock) delete merged.officePassword;
   return merged as BackupDoc;
 }
+
+/** Half of the last date there can be. */
+const HALF = 4e15;
+
+/**
+ * Which of two versions is kept, as a date: the one last edited, but always a locked one over one that is not. A change
+ * made on a device that did not have the lock yet must not take it off.
+ */
+const rank = ({ modified, lock }: BackupDoc): number => Math.min(modified, HALF - 1) + (lock ? HALF : 0);
 
 /** Typed while a sync was replacing it: nothing is written, and the next try saves it first. */
 class Edited extends Error {}
@@ -115,7 +125,7 @@ export const adapter: Adapter = {
   owns: (key) => (refused.has(key) ? undefined : key.startsWith(DOCS)),
   skip: (key) => damaged.has(key) || refused.has(key),
   label: (_key, value) => (value as BackupDoc).name,
-  date: (_key, value) => (value as BackupDoc).modified,
+  date: (_key, value) => rank(value as BackupDoc),
   merge: (_key, base, mine, theirs) => mergeDocs(base as BackupDoc | undefined, mine as BackupDoc, theirs as BackupDoc),
 
   read: (place) =>
@@ -126,7 +136,8 @@ export const adapter: Adapter = {
         if (!(await page.settle())) throw new KeepError('data', 'the document on screen could not be saved');
       }
       const records = new Map<string, BackupDoc>();
-      for (const { id, name } of place === undefined ? vault.list() : [{ id: idOf(place), name: '' }]) {
+      const listed = place === undefined ? await vault.settledList() : [{ id: idOf(place), name: '' }];
+      for (const { id, name } of listed) {
         const key = DOCS + id;
         try {
           const doc = await vault.whole(id);
@@ -137,7 +148,7 @@ export const adapter: Adapter = {
           damaged.set(key, vault.entry(id)?.name ?? name);
         }
       }
-      if (place === undefined) for (const key of damaged.keys()) if (!vault.entry(idOf(key))) damaged.delete(key);
+      if (place === undefined) for (const key of damaged.keys()) if (!listed.some(({ id }) => id === idOf(key))) damaged.delete(key);
       return records;
     }),
 

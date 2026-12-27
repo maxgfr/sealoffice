@@ -18,7 +18,7 @@ import { MAX_LINK_LENGTH, openShare, randomKey, shareFile, shareFragment, type S
 import {
   alert, button, confirm, copyText, errorMessage, form, formatDate, formatSize, h, modal, pickLocalFile,
 } from './ui';
-import type { DocEntry, Vault } from './vault';
+import { ChangedDocError, type DocEntry, type Vault } from './vault';
 import type { OpenDoc } from './vaultview';
 
 /** The running editor, once a document is open in it. */
@@ -500,15 +500,32 @@ export class DocActions {
   /** Deletes `entry` after asking; true when deleted. */
   async deleteDoc(entry: DocEntry): Promise<boolean> {
     const linked = this.links?.isLinked(entry.id) ? ' Its file on disk stays, with the last saved version.' : '';
-    const synced = sync.isSetUp() ? ' It goes from your other devices too, at their next sync.' : '';
-    if (!(await confirm(`Delete "${entry.name}"?`, `The document and its history are removed from the library for good.${synced}${linked}`, 'Delete', true))) return false;
-    await this.remove(entry.id);
-    return true;
+    // A sync leaves a damaged one alone: its deletion is not sent either.
+    const damaged = sync.isSetUp() && (await sync.load().then(({ isLeftOut }) => isLeftOut(entry.id), () => false));
+    const synced = damaged ? ' The copy here is damaged: the one on your storage, if there is one, comes back at the next sync.'
+      : sync.isSetUp() ? ' It goes from your other devices too, at their next sync.' : '';
+    return this.removeAfter(entry, ({ name }, changed) =>
+      confirm(`Delete "${name}"?`, `${changed}The document and its history are removed from the library for good.${synced}${linked}`, 'Delete', true));
   }
 
-  /** Deletes document `id`, and what the browser kept of its file on disk (its name, among others). */
-  private async remove(id: string): Promise<void> {
-    await this.vault.remove(id);
+  /** Deletes `entry` once `ask` agrees, and asks again when a sync changed it meanwhile; true when deleted. */
+  private async removeAfter(entry: DocEntry, ask: (entry: DocEntry, changed: string) => Promise<boolean>): Promise<boolean> {
+    for (let changed = ''; ; changed = 'It was changed since you were asked. ') {
+      const asked = this.vault.entry(entry.id) ?? entry;
+      if (!(await ask(asked, changed))) return false;
+      try {
+        await this.remove(asked);
+        return true;
+      } catch (error) {
+        if (!(error instanceof ChangedDocError)) throw error;
+      }
+    }
+  }
+
+  /** Deletes document `asked`, and what the browser kept of its file on disk (its name, among others). */
+  private async remove(asked: DocEntry): Promise<void> {
+    const { id } = asked;
+    await this.vault.remove(id, asked);
     if (!this.links?.isLinked(id)) return;
     await this.links.unlink(id).catch((error: unknown) => console.warn('could not forget the linked file:', error));
   }
@@ -536,18 +553,15 @@ export class DocActions {
 
   /** Deletes a locked `entry` whose passphrase is lost, after a no-recovery warning; true when deleted. */
   private async forgetDoc(entry: DocEntry): Promise<boolean> {
-    const values = await form({
-      title: `Delete "${entry.name}"?`,
-      text: 'Without its passphrase this document cannot be recovered by anyone. ' +
+    return this.removeAfter(entry, async ({ name }, changed) => (await form({
+      title: `Delete "${name}"?`,
+      text: changed + 'Without its passphrase this document cannot be recovered by anyone. ' +
         'Deleting it removes the document and its history from the library for good.',
       fields: [],
       submit: 'Delete',
       danger: true,
       acknowledge: 'I understand that this document cannot be recovered',
-    });
-    if (!values) return false;
-    await this.remove(entry.id);
-    return true;
+    })) !== null);
   }
 
   /** Locks `entry` with its own passphrase, after a no-recovery warning; true when locked. */

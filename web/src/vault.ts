@@ -134,6 +134,9 @@ export class LibraryReplacedError extends Error {
 /** A stored document whose bytes are gone or altered; the others are fine. */
 export class DamagedDocError extends Error {}
 
+/** The document is no longer the one that the user agreed to delete. */
+export class ChangedDocError extends Error {}
+
 /** A locked document whose key is not in memory; `openDoc` first. */
 export class DocLockedError extends Error {
   constructor() {
@@ -684,16 +687,6 @@ export class Vault {
     this.docKeys.clear();
   }
 
-  /** The current ciphertext and wrapped key of locked document `id`, integrity-checked, for a backup. */
-  exportLocked(id: string): Promise<{ wrapped: string; ciphertext: Uint8Array }> {
-    return this.serial(async () => {
-      this.requireIdentity();
-      const entry = this.findEntry(id);
-      if (!entry.lock) throw new Error('this document is not locked');
-      return { wrapped: entry.lock.wrapped, ciphertext: await this.readSealed(`"${entry.name}"`, entry) };
-    });
-  }
-
   /** Document `id` as a backup holds it, a locked one as its ciphertext; null when there is none. */
   whole(id: string): Promise<BackupDoc | null> {
     return this.serial(async () => {
@@ -712,7 +705,7 @@ export class Vault {
    * Makes document `id` what `doc` says, dates included, or deletes it for a null `doc`; only while it still is `expected`
    * (null: there is none). The bytes replaced become a version. When the lock is not the same, the earlier versions go:
    * they are encrypted to a key that no longer opens the document, or that must not open it any more.
-   * `last` runs right before the index is written, and stops it all when it throws. Resolves to what the library then
+   * `last` runs right before the index is written, and stops it all when it throws: nothing stays of it. Resolves to what the library then
    * holds, null once deleted; to undefined when nothing was written.
    */
   replaceWhole(id: string, doc: BackupDoc | null, expected: BackupDoc | null, last: () => void): Promise<BackupDoc | null | undefined> {
@@ -753,11 +746,16 @@ export class Vault {
         }
       }
       this.entries = entry ? [...others, entry] : others;
+      let allowed = false;
       try {
-        await this.saveIndex(last);
+        await this.saveIndex(() => {
+          last();
+          allowed = true;
+        });
       } catch (error) {
         // `lock` is not queued: what it emptied stays empty.
         if (this.identity === identity) this.entries = previous;
+        if (!allowed && entry && entry.blob !== existing?.blob) await this.dropBlob(entry.blob);
         throw error;
       }
       if (existing?.lock?.wrapped !== entry?.lock?.wrapped || !entry) this.forgetDocKey(id);
@@ -826,6 +824,11 @@ export class Vault {
     return this.entries.map(copyEntry).sort((a, b) => b.modified - a.modified);
   }
 
+  /** `list` once what is being written is: until then it may say what a failed write takes back. */
+  settledList(): Promise<DocEntry[]> {
+    return this.serial(async () => this.list());
+  }
+
   entry(id: string): DocEntry | undefined {
     const found = this.entries.find((e) => e.id === id);
     return found && copyEntry(found);
@@ -870,13 +873,14 @@ export class Vault {
 
   /**
    * Stores `bytes` as a new document, or replaces document `id` (keeping the
-   * replaced bytes as a version). `meta` fields override the stored ones.
+   * replaced bytes as a version). `meta` fields override the stored ones. A
+   * null `name` is the one that document `id` has by then.
    */
-  write(name: string, bytes: Uint8Array, id?: string, meta: DocMeta = {}): Promise<DocEntry> {
+  write(name: string | null, bytes: Uint8Array, id?: string, meta: DocMeta = {}): Promise<DocEntry> {
     return this.serial(async () => {
       const library = this.requireIdentity();
       const existing = id === undefined ? undefined : this.findEntry(id);
-      return this.writeNow(existing ? this.keyFor(existing) : library, name, bytes, existing, meta);
+      return this.writeNow(existing ? this.keyFor(existing) : library, name ?? existing?.name ?? '', bytes, existing, meta);
     });
   }
 
@@ -903,10 +907,12 @@ export class Vault {
     return [...names].sort((a, b) => a.localeCompare(b));
   }
 
-  remove(id: string): Promise<void> {
+  /** Deletes document `id`; only while it still has the contents and the name of `asked`, when given. */
+  remove(id: string, asked?: DocEntry): Promise<void> {
     return this.serial(async () => {
       this.requireIdentity();
       const entry = this.findEntry(id);
+      if (asked && (asked.blob !== entry.blob || asked.name !== entry.name)) throw new ChangedDocError(`"${entry.name}" changed`);
       const previous = this.entries;
       this.entries = previous.filter((e) => e.id !== id);
       try {

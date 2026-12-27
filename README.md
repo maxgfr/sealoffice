@@ -61,7 +61,8 @@ Powered by [ibisOffice](https://github.com/ibisjp/ibis-office).
 ## Your own storage
 
 Off until you set it up in Settings, for a protected library only. Without it
-nothing of this section is loaded, and nothing is asked of the network.
+no page loads anything of this section, and nothing is asked of a storage. Its
+code (about 1 MB) is downloaded with the rest of the app, to work offline too.
 
 - **What goes there:** each document as it is now, with its name, folder, dates
   and Office password. A locked document goes as the ciphertext it is, without
@@ -71,19 +72,24 @@ nothing of this section is loaded, and nothing is asked of the network.
   own.
 - **On a new device**, create a library with any passphrase, then give the
   setup code in Settings. It holds the access to the storage and the key: keep
-  it as you would a password.
+  it as you would a password. For a folder it holds the key only: choose the
+  same folder there too.
 - **When a sync replaces a document here**, what it replaces stays in its
   version history. The history goes when the document was locked, unlocked, or
   locked again with another passphrase, on the other device: it is encrypted
   for a key that is no longer the document's.
 - **Changed on two devices at once**, the version edited last is kept, and the
-  other is set aside: Settings lists it on every device, to put it back.
+  other is set aside: Settings lists it on every device, to put it back. A
+  locked version is always kept over one that is not, whenever it was edited.
+- **A damaged document** is left out, and Settings names it. Deleted here, it
+  comes back whole from the storage, if it was sent there.
 - **Sizes.** A document can take 20 MB on GitHub, GitLab and Codeberg (500 MB in
   all), 100 MB on S3, WebDAV and a folder (5 GB in all). One that does not fit
   stays on the device, and Settings names it.
-- The open document is sent when you leave it, or every 10 minutes: a storage
-  keeps every version of a document over 64 KB that it was sent, and sealoffice
-  never deletes them.
+- The open document is sent when you leave it, 5 minutes after its last save, or
+  every 10 minutes while you keep typing: a storage keeps every version of a
+  document over 64 KB that it was sent, and sealoffice never deletes them. When
+  the library locks before that, it goes the next time the library is opened.
 - A live session does not sync: its document goes the next time the library is
   opened.
 - Every document is decrypted in memory during a sync, so a library of several

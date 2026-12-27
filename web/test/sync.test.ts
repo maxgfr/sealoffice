@@ -2,14 +2,18 @@
 // The library as localkeep reads and writes it (sync.ts): real vaults and real
 // encryption, with the page around them played by the test. The whole way,
 // storage included, is in e2e/sync.ts.
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, jest, setDefaultTimeout, spyOn, test } from 'bun:test';
 import type { BackupDoc } from '../src/backup';
+import { SaveTracker } from '../src/savetracker';
 import { MemoryStore } from '../src/store';
 import { adapter, leftOut, mergeDocs, readDoc } from '../src/sync';
-import { holdLibrary, type SyncPage } from '../src/sync-switch';
+import { changed, changedSoon, holdLibrary, sync, type SyncPage } from '../src/sync-switch';
 import { Vault } from '../src/vault';
 import { crypto as seal } from './seal';
 import before from './fixtures/library-before-sync.json';
+
+// As in vault.test.ts: Argon2id is slow on a busy machine.
+setDefaultTimeout(120_000);
 
 const PASSPHRASE = 'correct horse battery';
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
@@ -205,6 +209,49 @@ describe('nothing is lost', () => {
     expect(vault.list()).toHaveLength(1);
   });
 
+  test('a deletion that is still being written is not one yet: it can fail', async () => {
+    const { store, vault } = await device();
+    const { id } = await vault.write('Plan.docx', bytes('one'));
+    const put = store.put.bind(store);
+    let fail = (): void => undefined;
+    const writing = new Promise<void>((started) => {
+      store.put = () => new Promise((_, reject) => {
+        fail = () => reject(new Error('full'));
+        started();
+      });
+    });
+    const removing = vault.remove(id);
+    await writing;
+    const reading = read(vault);
+    fail();
+    await expect(removing).rejects.toThrow('full');
+    store.put = put;
+    expect([...(await reading).keys()]).toEqual([`docs/${id}`]);
+  });
+
+  test('a version refused at the last moment leaves nothing behind', async () => {
+    const { store, vault } = await device();
+    const { id } = await vault.write('Plan.docx', bytes('one'));
+    const docs = await read(vault);
+    const files = [...store.blobs.keys()].sort();
+    page.editing = id;
+    expect((await give(vault, `docs/${id}`, { ...docs.get(`docs/${id}`)!, bytes: bytes('there') }, docs)).done).toBe(false);
+    expect([...store.blobs.keys()].sort()).toEqual(files);
+  });
+
+  test('a document renamed by a sync while it is saved keeps the new name', async () => {
+    const { vault } = await device();
+    const { id } = await vault.write('Plan.docx', bytes('one'));
+    const tracker = new SaveTracker(vault, { askName: async (name) => name, confirmReplace: async () => false });
+    const name = tracker.opened({ id, name: 'Plan.docx' });
+    const docs = await read(vault);
+    const renaming = give(vault, `docs/${id}`, { ...docs.get(`docs/${id}`)!, name: 'Final.docx' }, docs);
+    expect(await tracker.save(name, bytes('two'), false)).toBe('Final.docx');
+    expect((await renaming).done).toBe(true);
+    expect(vault.list().map((d) => d.name)).toEqual(['Final.docx']);
+    expect(text(await vault.read(id))).toBe('two');
+  });
+
   test('a full disk leaves the library as it was', async () => {
     const { store, vault } = await device();
     const { id } = await vault.write('Plan.docx', bytes('one'));
@@ -266,6 +313,50 @@ test('a document changed on two devices keeps what each one changed, or both ver
   expect(mergeDocs(base, typed, { ...base, bytes: bytes('there'), modified: 30 })).toBeUndefined();
   expect(mergeDocs(base, typed, locked)).toBeUndefined();
   expect(mergeDocs(undefined, typed, moved)).toBeUndefined();
+});
+
+test('the document on screen goes after a pause, before the library locks by itself, and in the end without one', () => {
+  const g = globalThis as { window?: unknown };
+  const had = g.window;
+  jest.useFakeTimers();
+  g.window = { setTimeout: (...args: Parameters<typeof setTimeout>) => setTimeout(...args), clearTimeout: (id: Timer) => clearTimeout(id) };
+  const sent = spyOn(sync, 'changed').mockImplementation(() => undefined);
+  const minutes = (n: number): void => void jest.advanceTimersByTime(n * 60_000);
+  try {
+    changed(true);
+    minutes(1);
+    changed(true);
+    minutes(4.5);
+    expect(sent).toHaveBeenCalledTimes(0);
+    minutes(1);
+    expect(sent).toHaveBeenCalledTimes(1);
+    for (let half = 0; half < 20; half++) {
+      changed(true);
+      minutes(0.5);
+    }
+    expect(sent).toHaveBeenCalledTimes(2);
+    changed(true);
+    changedSoon();
+    minutes(20);
+    expect(sent).toHaveBeenCalledTimes(3);
+  } finally {
+    sent.mockRestore();
+    g.window = had;
+    jest.useRealTimers();
+  }
+});
+
+test('a document locked on one device and changed on the other stays locked', () => {
+  const base: BackupDoc = { name: 'Plan.docx', created: 1, modified: 2, bytes: bytes('base') };
+  // A lock does not date the document: the change made elsewhere looks newer.
+  const locked = { ...base, bytes: bytes('sealed'), lock: { wrapped: 'key', size: 4 } };
+  const edited = { ...base, bytes: bytes('edited'), modified: 9 };
+  const at = (doc: BackupDoc): number => new Date(adapter.date?.('docs/a', doc) as number).getTime();
+  expect(mergeDocs(base, locked, edited)).toBeUndefined();
+  for (const other of [edited, { ...edited, modified: 1e300 }]) expect(at(locked)).toBeGreaterThan(at(other));
+  // Of two that are alike in that, still the last one
+  expect(at({ ...locked, modified: 3 })).toBeGreaterThan(at(locked));
+  expect(at(edited)).toBeGreaterThan(at(base));
 });
 
 describe('the key of what the sync keeps in this browser', () => {

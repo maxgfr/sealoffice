@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Whether the library is also kept on a storage of the user's own (sync.ts,
-// localkeep). Nothing else of it is loaded until that is set up, or asked for
-// in Settings: without it, the page works as if it did not exist.
+// localkeep). The page loads nothing else of it until that is set up, or asked
+// for in Settings: without it, the page works as if it did not exist.
 import { syncSwitch } from 'localkeep/switch';
 import type { Vault } from './vault';
 
@@ -24,14 +24,22 @@ let held: { vault: Vault; page: SyncPage } | null = null;
 /** The library this page has open, null before that and on live.html. */
 export const heldLibrary = (): { vault: Vault; page: SyncPage } | null => held;
 
-/** An open document is saved every 30 seconds: it is sent whole, and the storage keeps all that it was sent. */
+/**
+ * An open document is saved every 30 seconds: it is sent whole, and the storage keeps all that it was sent. So it goes
+ * after a pause, which ends before the library locks by itself (10 minutes, lock.ts), or after that long without one.
+ */
+const PAUSE_MS = 5 * 60_000;
 const WHILE_EDITED_MS = 10 * 60_000;
 let due = 0;
+let since = 0;
 
 /** After a change in the library; `editing`: by a save of the document on screen, which more will follow. */
 export function changed(editing = false): void {
   if (editing) {
-    due ||= window.setTimeout(() => changed(), WHILE_EDITED_MS);
+    const now = Date.now();
+    if (!due) since = now;
+    window.clearTimeout(due);
+    due = window.setTimeout(() => changed(), Math.max(0, Math.min(PAUSE_MS, since + WHILE_EDITED_MS - now)));
     return;
   }
   window.clearTimeout(due);

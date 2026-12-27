@@ -29,10 +29,9 @@ export interface BackupDoc {
 /** The vault operations a backup needs. */
 export interface BackupVault {
   list(): DocEntry[];
-  read(id: string): Promise<Uint8Array>;
+  whole(id: string): Promise<BackupDoc | null>;
   uniqueName(name: string): string;
   write(name: string, bytes: Uint8Array, id?: string, meta?: DocMeta): Promise<DocEntry>;
-  exportLocked(id: string): Promise<{ wrapped: string; ciphertext: Uint8Array }>;
   importLocked(name: string, ciphertext: Uint8Array, wrapped: string, size: number, meta?: DocMeta): Promise<DocEntry>;
   remove(id: string): Promise<void>;
 }
@@ -68,28 +67,20 @@ export async function createBackup(
   const docs: ManifestDoc[] = [];
   const files: TarFile[] = [];
   for (const [n, entry] of vault.list().entries()) {
-    const file = `${ROOT}/files/${n + 1}-${entry.name}`;
-    let locked: { wrapped: string; ciphertext: Uint8Array } | null;
-    let content: Uint8Array;
+    let doc: BackupDoc | null;
     try {
-      locked = entry.lock ? await vault.exportLocked(entry.id) : null;
-      content = locked ? locked.ciphertext : await vault.read(entry.id);
+      // In one go: a sync can replace it meanwhile, and its new contents would get the old name and dates.
+      doc = await vault.whole(entry.id);
     } catch (error) {
       if (!leftOut || !(error instanceof DamagedDocError)) throw error;
       leftOut(entry.name);
       continue;
     }
-    files.push({ name: file, bytes: content, modified: entry.modified });
-    docs.push({
-      file,
-      name: entry.name,
-      ...(entry.folder === undefined ? {} : { folder: entry.folder }),
-      // A locked one keeps it out: whoever has the backup passphrase could open the Office file it came from.
-      ...(entry.officePassword === undefined || locked ? {} : { officePassword: entry.officePassword }),
-      created: entry.created,
-      modified: entry.modified,
-      ...(locked ? { lock: { wrapped: locked.wrapped, size: entry.size } } : {}),
-    });
+    if (!doc) continue; // deleted meanwhile
+    const { bytes, ...about } = doc;
+    const file = `${ROOT}/files/${n + 1}-${doc.name}`;
+    files.push({ name: file, bytes, modified: doc.modified });
+    docs.push({ file, ...about });
   }
   const manifest = { version: MANIFEST_VERSION, created: date.getTime(), docs };
   const tar = writeTar([{ name: MANIFEST, bytes: new TextEncoder().encode(JSON.stringify(manifest, null, 2)), modified: date.getTime() }, ...files]);

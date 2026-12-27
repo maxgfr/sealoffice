@@ -90,6 +90,15 @@ async function openPanel(page: Page): Promise<void> {
   await panel(page).waitFor({ timeout: 30_000 });
 }
 
+async function lock(page: Page, name: string): Promise<void> {
+  await cardMenu(page, name, 'Lock…');
+  await dialog(page).getByLabel('Document passphrase', { exact: true }).fill(DIARY);
+  await dialog(page).getByLabel('Repeat document passphrase', { exact: true }).fill(DIARY);
+  await dialog(page).getByRole('checkbox').check();
+  await dialog(page).getByRole('button', { name: 'Lock', exact: true }).click();
+  await dialog(page).waitFor({ state: 'detached', timeout: 60_000 });
+}
+
 const closeSettings = (page: Page): Promise<void> => dialog(page).getByRole('button', { name: 'Done', exact: true }).click();
 
 /** A sync asked for in Settings; what the panel then says. */
@@ -350,12 +359,7 @@ async function main(): Promise<number> {
 
     // 7. Locked on the laptop while it is on screen on the phone.
     await openCard(phone, 'Plan.docx');
-    await cardMenu(laptop, 'Plan.docx', 'Lock…');
-    await dialog(laptop).getByLabel('Document passphrase', { exact: true }).fill(DIARY);
-    await dialog(laptop).getByLabel('Repeat document passphrase', { exact: true }).fill(DIARY);
-    await dialog(laptop).getByRole('checkbox').check();
-    await dialog(laptop).getByRole('button', { name: 'Lock', exact: true }).click();
-    await dialog(laptop).waitFor({ state: 'detached', timeout: 60_000 });
+    await lock(laptop, 'Plan.docx');
     await sync(laptop);
     await syncAlone(phone, github);
     check.ok(await alertSays(phone, 'Locked on another device'), 'a document locked elsewhere while on screen is closed, and the page says so');
@@ -366,6 +370,18 @@ async function main(): Promise<number> {
     const locked = phone.waitForEvent('download', { timeout: 60_000 });
     await dialog(phone).getByRole('button', { name: 'Unlock', exact: true }).click();
     check.ok(docxText(await (await locked).path()) === plan, 'and opens with that passphrase');
+
+    // Locked on the laptop, then changed on the phone, which does not know it yet.
+    await lock(laptop, 'Later.docx');
+    await sync(laptop);
+    await openCard(phone, 'Later.docx');
+    await typeInEditor(phone, 'UNAWARE');
+    await goHome(phone);
+    const aside = await sync(phone);
+    await sync(laptop);
+    check.ok(await card(phone, 'Later.docx').getByText('Locked').isVisible() && await card(laptop, 'Later.docx').getByText('Locked').isVisible(),
+      'a later change made without the lock does not take it off');
+    check.ok(aside.includes('Set aside'), 'and is set aside');
 
     // 8. A new passphrase keeps the sync.
     await openSettings(laptop);

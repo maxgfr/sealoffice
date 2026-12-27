@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The dialogs that change the library key: what a cancel, a forced close or a
 // failure leaves the user with.
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { recoveryKeyDialog, startAutoLock, wipeDialog } from '../src/lock';
 import { changePassphraseDialog, protectDialog, settingsDialog } from '../src/settings';
 import type { DiskLinks } from '../src/diskfile';
 import type { DocActions } from '../src/docactions';
+import { sync } from '../src/sync-switch';
 import { form } from '../src/ui';
 import type { Vault } from '../src/vault';
 import { deferred, type FakeElement, FakePage, settle } from './dom';
@@ -91,7 +92,7 @@ describe('leaving a dialog while it changes the library key', () => {
 
   test('removing the protection goes on, and Settings says so', async () => {
     const change = deferred<void>();
-    const vault = vaultWith({ unprotect: () => change.promise.then(() => { (vault as { isProtected: boolean }).isProtected = false; }) });
+    const vault = vaultWith({ recoveryKey: async () => 'KEY', unprotect: () => change.promise.then(() => { (vault as { isProtected: boolean }).isProtected = false; }) });
     let changed = 0;
     const actions = { diskLinks: null, run: (action: () => Promise<unknown>) => void action() } as unknown as DocActions;
     void settingsDialog(vault, actions, { changed: () => { changed++; } });
@@ -110,6 +111,28 @@ describe('leaving a dialog while it changes the library key', () => {
     expect(changed).toBe(1);
     expect(page.dialog.textContent).toContain('Not protected');
   });
+});
+
+test('a wrong passphrase at Remove protection leaves what the sync keeps here, connected or not', async () => {
+  const forget = spyOn(sync, 'forget').mockResolvedValue(undefined);
+  try {
+    const wrong = async (): Promise<never> => {
+      throw new Error('wrong passphrase');
+    };
+    const vault = vaultWith({ recoveryKey: wrong, unprotect: wrong });
+    void settingsDialog(vault, { diskLinks: null, run: (action: () => Promise<unknown>) => void action() } as unknown as DocActions, { changed: () => undefined });
+    await settle();
+    page.dialog.button('Remove protection…').click();
+    await settle();
+    fill(page.dialog, { Passphrase: 'another one' });
+    page.dialog.check('I understand that the documents will no longer be protected');
+    page.dialog.button('Remove protection').click();
+    await settle();
+    expect(page.dialog.textContent).toContain('wrong passphrase');
+    expect(forget).not.toHaveBeenCalled();
+  } finally {
+    forget.mockRestore();
+  }
 });
 
 describe('the last dialog of a change of key closes once the library knows that the key was shown', () => {
